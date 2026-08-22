@@ -45,11 +45,26 @@ races the cure: contacting on day 2 when the customer was going to pay on day
 the same gateway over the same 14 days. If control resolved instantly while
 the agent took two weeks, the uplift number would compare two different worlds.
 
-**3. Three outcomes are tracked separately.** *Incremental* (we recovered
-money that was not coming otherwise — the only number that is ours to claim),
-*accelerated* (they were paying anyway; we got there first — real value, but
-not incremental), and *false-positive contacts* (we bothered someone who was
-going to pay regardless).
+**3. Outcomes and spend are partitioned, not averaged.** Recovery splits into
+*incremental* (money that was not coming otherwise — the only number ours to
+claim) and *accelerated* (they were paying anyway; we got there first — real
+value, but not incremental). Spend splits three ways: *productive*, *wasted on
+customers who paid regardless*, and *bought nothing*. Every rupee lands in
+exactly one bucket.
+
+An earlier version reported a false-positive **contact rate** instead. It was
+withdrawn because it contradicted its own flagship case: it counted only
+contact actions, so a baseline burning three retries on a self-curer scored
+zero, and its denominator was touches, which flattered whichever arm contacted
+late — after the early self-curers had already paid and closed. Currency has
+neither failure mode.
+
+**4. Waiting is a priced option.** The recovery term is exactly neutral to
+delay (survival telescopes), so what decides timing is the intervention cost
+*saved* when a customer cures before we spend, against a per-day delay cost.
+Nothing instructs the engine to wait; it acts on day 0 for a dead card and
+waits past the payday spike for insufficient funds because the arithmetic says
+so.
 
 ## Confidence that means something
 
@@ -132,37 +147,31 @@ number. That is the failure mode being prevented.
 
 ```
 metric                                   control      baseline         agent
-gross recovered                       416,682.95    572,836.11  1,168,411.00
-  of which incremental                      0.00    156,153.16    751,728.05
-cost incurred                               0.00     51,916.60     77,049.65
-contacts per recovery                       0.00          4.09          1.93
-false-positive contact rate                 0.0%          4.4%         13.1%
+gross recovered                       416,682.95    572,836.11  1,124,751.51
+  of which incremental                      0.00    156,153.16    708,068.56
+cost incurred                               0.00     51,916.60     40,937.30
+contacts per recovery                       0.00          4.09          1.43
+wasted: spent on self-curers                0.00      7,175.40      4,684.41
 compliance violations                          0          1263             0
-constraint-gate blocks                         0             0          3707
+constraint-gate blocks                         0             0          2312
 diagnosis accuracy                         82.4%         82.4%         82.4%
 ------------------------------------------------------------------------------
-NET INCREMENTAL                             0.00    104,236.56    674,678.40
+NET INCREMENTAL                             0.00    104,236.56    667,131.26
 ```
 
 ### Read this honestly
 
-Two things in that table are not flattering, and both are the model working:
-
-**The agent's false-positive contact rate (13.1%) is three times the
-baseline's (4.4%).** This is a real finding the hazard model surfaced. The
-agent acts on day 0, before anyone has had a chance to self-cure. The
-baseline's contacts are emails on days 9 and 12 — by then the self-curers have
-already paid and their cases closed, so its contacts land disproportionately
-on people who were never going to pay. Acting early wins more money and
-bothers more people who did not need bothering. A time-aware ranker (wait for
-the payday spike before nudging an insufficient-funds case) is the obvious
-next move and is not built.
-
 **`ACTION_UPLIFT` is invented.** A 0.55 conditional success rate for one
 card-update prompt is generous, and compounding it across repeats produces
-the ~69% recovery on expired cards seen above. The arithmetic is internally
+the ~68% recovery on expired cards seen above. The arithmetic is internally
 consistent; the inputs are not fitted to anything real. Every absolute number
 here is a demonstration of the machinery, not a forecast.
+
+**The delay cost is a judgement call.** `DELAY_COST_PER_DAY_RATE` decides
+every timing decision the engine makes, and it is set to a plausible figure
+rather than a measured one. Raise it and the engine acts sooner everywhere;
+lower it and it waits. That single constant deserves scrutiny before anyone
+reads meaning into the timing histograms.
 
 ## What is deliberately not built
 
@@ -174,7 +183,21 @@ here is a demonstration of the machinery, not a forecast.
   than persisting `LiveState` between scheduler-driven decisions.
 - **Learning loop** — `ACTION_UPLIFT` is static; the ledger pairs every
   decision with an outcome, so bandit-style updating is the natural next step.
-- **B2B / promise-to-pay state machine** and **UI** — Phases 6 and 7 of the
-  original plan.
+- **B2B / promise-to-pay state machine** — Phase 6 of the original plan.
 - **Policy-vs-policy replay CLI** — the determinism it needs already exists
   and is tested; the comparison tooling is not written.
+
+## Dashboard
+
+`dashboard.html` is a self-contained results page: the three-arm ledger, the
+spend partition, first-touch timing per cause, and a case inspector built
+around a 14-day race track showing each arm against the self-cure day the
+policy never sees. Eight cases cover distinct behaviours — waiting out a
+payday spike, pure restraint, a dispute halt, the low-confidence gate, an
+opt-out block, and spend that bought nothing.
+
+Regenerate the embedded data after any engine change:
+
+```bash
+python3 tools/export_dashboard_data.py
+```

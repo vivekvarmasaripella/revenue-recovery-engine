@@ -112,6 +112,28 @@ class BatchTemporalTests(unittest.TestCase):
             if r["arm"] == "agent" and r["event_id"] in opted_out:
                 self.assertEqual(r["n_contacts"], 0)
 
+    def test_a_case_is_escalated_to_a_human_at_most_once(self):
+        """Regression: the loop used to re-escalate on every remaining decision
+        day, raising duplicate tickets and re-billing agent time -- on one
+        disputed balance it spent more than the debt was worth."""
+        for r in self.records:
+            escalations = [t for t in r["touches"] if t["action"] == "human_escalation"]
+            self.assertLessEqual(len(escalations), 1,
+                                 f"{r['case_ref']} raised {len(escalations)} review tasks")
+            if escalations:
+                self.assertEqual(r["stop_reason"], "escalated_to_human")
+
+    def test_agent_time_is_billed_once_per_escalated_case(self):
+        """A case may take a cheap action and later escalate, so total cost can
+        exceed one escalation -- but the escalation itself must be billed once."""
+        for r in self.records:
+            escalations = [t for t in r["touches"] if t["action"] == "human_escalation"]
+            if not escalations:
+                continue
+            billed = sum(t["cost"] for t in escalations)
+            self.assertAlmostEqual(billed, config.ESCALATION_COST, places=2,
+                                   msg=f"{r['case_ref']} billed agent time {billed}")
+
     def test_disputed_customers_get_no_automated_activity(self):
         disputed = {e.event_id for e in self.events if e.customer.disputed}
         for r in self.records:

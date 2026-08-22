@@ -88,6 +88,16 @@ class RecoveryOrchestrator:
                     if decision.action in config.RETRY_ACTIONS:
                         live.retries_used += 1
 
+                    # Handing a case to a person ends the automated policy's
+                    # involvement. Without this the loop re-escalates on every
+                    # remaining decision day, raising duplicate tickets for one
+                    # case and billing the agent's time over and over -- on a
+                    # disputed balance that meant spending more than the debt.
+                    if decision.action in config.INTERNAL_ACTIONS:
+                        stop_reason = "escalated_to_human"
+                        log.info("case.stopped", day=day, reason=stop_reason)
+                        break
+
             day += config.DECISION_CADENCE_DAYS
 
         final = self._gateway.get_payment_state(

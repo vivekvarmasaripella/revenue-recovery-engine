@@ -1,0 +1,165 @@
+"""Build the JSON payload the dashboard embeds."""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from src import config
+from src.adapters.persistence.memory_store import InMemoryLedgerStore
+from src.generator import generate_events
+from src.metrics import action_breakdown, recovery_rate_by_cause, summarize
+from src.observability.logging import StructuredLogger
+from src.runner import run_batch
+
+SEED, N = 42, 2000
+records = run_batch(generate_events(N, seed=SEED), SEED,
+                    InMemoryLedgerStore(), StructuredLogger(enabled=False))
+
+by_event = {}
+for r in records:
+    by_event.setdefault(r["event_id"], {})[r["arm"]] = r
+
+
+def pick(predicate, limit=1, exclude=()):
+    out = []
+    for eid, arms in by_event.items():
+        if eid in exclude or len(arms) < 3:
+            continue
+        if predicate(arms):
+            out.append(eid)
+            if len(out) >= limit:
+                break
+    return out
+
+
+chosen = []
+chosen += ["evt_00019"]
+
+# Pure restraint: agent never touches, customer pays anyway.
+chosen += pick(lambda a: a["agent"]["n_touches"] == 0 and a["agent"]["would_self_cure"]
+               and a["baseline"]["cost_incurred"] > 15, exclude=chosen)
+# Dispute -> mandatory human review.
+chosen += pick(lambda a: "dispute_filed" in " ".join(a["agent"]["constraints_blocked"]),
+               exclude=chosen)
+# Ambiguous code, high value -> low-confidence human gate.
+chosen += pick(lambda a: a["agent"]["human_review"] and a["agent"]["diagnosis_confidence"] < 0.55
+               and a["agent"]["amount_at_risk"] > 8000, exclude=chosen)
+# Expired card: acts immediately, wins money control never sees.
+chosen += pick(lambda a: a["agent"]["true_root_cause"] == "expired_card"
+               and not a["agent"]["would_self_cure"] and a["agent"]["recovered"]
+               and a["agent"]["touches"] and a["agent"]["touches"][0]["day"] == 0
+               and a["agent"]["amount_at_risk"] > 3000, exclude=chosen)
+# Ambiguous do_not_honor where marginalisation steers the choice.
+chosen += pick(lambda a: a["agent"]["observed_code"] == "do_not_honor"
+               and a["agent"]["n_touches"] > 0 and not a["agent"]["human_review"]
+               and a["agent"]["amount_at_risk"] > 2000, exclude=chosen)
+# Opted out: gate blocks every contact.
+chosen += pick(lambda a: "opted_out" in " ".join(a["agent"]["constraints_blocked"])
+               and a["agent"]["amount_at_risk"] > 1500, exclude=chosen)
+# Nothing works.
+chosen += pick(lambda a: not a["agent"]["recovered"] and a["agent"]["n_touches"] >= 2,
+               exclude=chosen)
+
+LABELS = {
+    "evt_00019": "Agent waits out the payday spike",
+}
+NOTES = {
+    "evt_00019": "The baseline burns four touches on a customer who pays on day 12 "
+                 "regardless. The agent declines to act three times — you can see "
+                 "the option value of waiting ranked second — then acts once on day 9.",
+}
+FALLBACK_LABEL = [
+    "Restraint: never touched, paid anyway",
+    "Dispute filed — all automation halted",
+    "Ambiguous diagnosis on a large balance",
+    "Dead card: act immediately, no reason to wait",
+    "One code, three possible causes",
+    "Opted out — every contact blocked",
+    "Nothing works: spend that bought nothing",
+]
+FALLBACK_NOTE = [
+    "Every candidate action priced below the option value of doing nothing, so the "
+    "engine spent nothing. The money arrived on its own.",
+    "A chargeback halts every automated path. The only survivors of the gate are "
+    "no_action and a mandatory human review.",
+    "Confidence sits below the threshold and the balance is large, so the second gate "
+    "overrides the ranker and routes it to a person.",
+    "An expired card essentially never self-cures, so waiting buys nothing and the "
+    "engine acts on day zero.",
+    "The decline code is emitted by three different causes. The engine scores each "
+    "action against all three, weighted by belief.",
+    "The customer has opted out. Every customer-facing action is removed before "
+    "ranking; only internal review remains.",
+    "The engine acted, the actions failed, and the customer never paid. This spend "
+    "sits in the bought-nothing bucket.",
+]
+
+cases = []
+for i, eid in enumerate(chosen):
+    arms = by_event[eid]
+    ref = arms["agent"]
+    label = LABELS.get(eid, FALLBACK_LABEL[i - 1] if i >= 1 else "Case")
+    note = NOTES.get(eid, FALLBACK_NOTE[i - 1] if i >= 1 else "")
+    cases.append({
+        "event_id": eid,
+        "label": label,
+        "note": note,
+        "amount": ref["amount_at_risk"],
+        "currency": ref["currency"],
+        "observed_code": ref["observed_code"],
+        "true_root_cause": ref["true_root_cause"],
+        "posterior": ref["diagnosis_posterior"],
+        "confidence": ref["diagnosis_confidence"],
+        "diagnosis_correct": ref["diagnosis_correct"],
+        "cure_day": ref["counterfactual_cure_day"],
+        "would_self_cure": ref["would_self_cure"],
+        "blocked": sorted(set(ref["constraints_blocked"])),
+        "gate_notes": sorted(set(ref["gate_notes"])),
+        "human_review": ref["human_review"],
+        "arms": {
+            arm: {
+                "touches": [{
+                    "day": t["day"], "action": t["action"],
+                    "ev": t["expected_value"], "cost": t["cost"],
+                    "candidates": t.get("candidates", [])[:5],
+                } for t in arms[arm]["touches"]],
+                "recovered": arms[arm]["recovered"],
+                "recovery_day": arms[arm]["recovery_day"],
+                "cost": arms[arm]["cost_incurred"],
+                "attributed_to": arms[arm]["attributed_to"],
+                "stop_reason": arms[arm]["stop_reason"],
+            } for arm in ("control", "baseline", "agent")
+        },
+    })
+
+# First-touch timing per cause, agent arm.
+timing = {}
+for cause in config.TRUE_ROOT_CAUSES:
+    rows = [r for r in records if r["arm"] == "agent" and r["true_root_cause"] == cause]
+    hist = {}
+    for r in rows:
+        key = r["touches"][0]["day"] if r["touches"] else "none"
+        hist[str(key)] = hist.get(str(key), 0) + 1
+    timing[cause] = {"hist": hist, "n": len(rows),
+                     "cure_total": round(config.CURE_TOTAL[cause], 4)}
+
+payload = {
+    "meta": {"n": N, "seed": SEED, "horizon": config.HORIZON_DAYS,
+             "cadence": config.DECISION_CADENCE_DAYS,
+             "currency": "INR"},
+    "summary": {arm: summarize(records, arm) for arm in ("control", "baseline", "agent")},
+    "by_cause": {arm: recovery_rate_by_cause(records, arm)
+                 for arm in ("control", "baseline", "agent")},
+    "actions": action_breakdown(records, "agent"),
+    "timing": timing,
+    "cases": cases,
+}
+
+out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                   "ledger_output", "dashboard_data.json")
+os.makedirs(os.path.dirname(out), exist_ok=True)
+with open(out, "w") as fh:
+    json.dump(payload, fh, indent=1)
+print(f"wrote {out}")
+print("cases:", [(c['event_id'], c['label']) for c in cases])

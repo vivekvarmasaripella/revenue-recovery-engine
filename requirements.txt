@@ -1,0 +1,2 @@
+# Standard library only -- no third-party dependencies required.
+# Python 3.9+ is sufficient to run this project.

@@ -1,0 +1,2112 @@
+<title>Recovery Ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,500;1,400&display=swap">
+
+<style>
+:root {
+  --ground:   #EEF1F4;
+  --surface:  #FFFFFF;
+  --sunken:   #E4E9EE;
+  --ink:      #131A22;
+  --ink-soft: #3B4855;
+  --muted:    #667585;
+  --line:     #CFD8E0;
+  --line-soft:#E1E7EC;
+  --accent:   #0D6E62;
+  --accent-w: #0D6E621A;
+  --warn:     #A85433;
+  --warn-w:   #A854331A;
+  --cure:     #6D5FA6;
+  --cure-w:   #6D5FA61A;
+  --neutral:  #7A8899;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground:   #0C1218;
+    --surface:  #141C25;
+    --sunken:   #0F161D;
+    --ink:      #E6ECF2;
+    --ink-soft: #B4C0CC;
+    --muted:    #8595A6;
+    --line:     #2A3742;
+    --line-soft:#1E2A34;
+    --accent:   #46A99B;
+    --accent-w: #46A99B26;
+    --warn:     #D4835A;
+    --warn-w:   #D4835A26;
+    --cure:     #9C8CD8;
+    --cure-w:   #9C8CD826;
+    --neutral:  #7F8E9E;
+  }
+}
+:root[data-theme="dark"] {
+  --ground:   #0C1218;
+  --surface:  #141C25;
+  --sunken:   #0F161D;
+  --ink:      #E6ECF2;
+  --ink-soft: #B4C0CC;
+  --muted:    #8595A6;
+  --line:     #2A3742;
+  --line-soft:#1E2A34;
+  --accent:   #46A99B;
+  --accent-w: #46A99B26;
+  --warn:     #D4835A;
+  --warn-w:   #D4835A26;
+  --cure:     #9C8CD8;
+  --cure-w:   #9C8CD826;
+  --neutral:  #7F8E9E;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "IBM Plex Sans Condensed", "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px 80px; }
+
+.num { font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.prose { font-family: "IBM Plex Serif", Georgia, serif; color: var(--ink-soft); }
+
+.eyebrow {
+  font-size: 11px; font-weight: 600; letter-spacing: .13em;
+  text-transform: uppercase; color: var(--muted);
+}
+
+/* ---------------------------------------------------------- masthead --- */
+.masthead {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  margin-bottom: 32px;
+}
+.masthead-inner {
+  max-width: 1180px; margin: 0 auto; padding: 28px 24px 24px;
+  display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-end;
+  justify-content: space-between;
+}
+h1 {
+  font-size: clamp(28px, 4vw, 40px); font-weight: 700; letter-spacing: -.015em;
+  margin: 6px 0 8px; text-wrap: balance; line-height: 1.05;
+}
+.standfirst { font-size: 15px; max-width: 60ch; margin: 0; line-height: 1.55; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.chip {
+  font-family: "IBM Plex Mono", monospace; font-size: 11px;
+  padding: 3px 9px; border: 1px solid var(--line); border-radius: 2px;
+  color: var(--muted); background: var(--sunken);
+}
+.headline {
+  text-align: right; border-left: 3px solid var(--accent); padding-left: 20px;
+  flex-shrink: 0;
+}
+.headline .figure {
+  font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums;
+  font-size: clamp(30px, 4.4vw, 44px); font-weight: 500; color: var(--accent);
+  line-height: 1; letter-spacing: -.02em; display: block; margin: 8px 0 6px;
+}
+.headline .sub { font-size: 12px; color: var(--muted); }
+
+/* ------------------------------------------------------------ section --- */
+section { margin-bottom: 44px; }
+.sec-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 4px; }
+h2 { font-size: 19px; font-weight: 600; letter-spacing: -.005em; margin: 0; }
+.sec-note { font-size: 14px; margin: 0 0 18px; max-width: 72ch; }
+
+.panel {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 3px;
+}
+
+/* -------------------------------------------------------- arms ledger --- */
+.scroll-x { overflow-x: auto; }
+table.ledger { width: 100%; border-collapse: collapse; min-width: 620px; }
+table.ledger th, table.ledger td { padding: 9px 16px; text-align: right; }
+table.ledger th:first-child, table.ledger td:first-child {
+  text-align: left; font-weight: 400; color: var(--ink-soft);
+}
+table.ledger thead th {
+  font-size: 11px; letter-spacing: .13em; text-transform: uppercase;
+  color: var(--muted); border-bottom: 1px solid var(--line); font-weight: 600;
+}
+table.ledger thead th.col-agent { color: var(--accent); }
+table.ledger thead th.col-baseline { color: var(--warn); }
+table.ledger td.v {
+  font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums;
+  font-size: 13.5px;
+}
+table.ledger tbody tr:nth-child(even) { background: var(--sunken); }
+table.ledger tr.rule td { border-top: 1px solid var(--line); }
+table.ledger tr.total td { font-weight: 600; }
+table.ledger tr.total td.v { font-size: 15px; }
+td.agent-col { color: var(--accent); }
+td.warn-col  { color: var(--warn); }
+.group-label td {
+  font-size: 11px; letter-spacing: .13em; text-transform: uppercase;
+  color: var(--muted); padding-top: 18px; font-weight: 600;
+}
+
+/* ------------------------------------------------------ case inspector --- */
+.inspector { display: grid; grid-template-columns: 260px 1fr; gap: 0; }
+@media (max-width: 860px) { .inspector { grid-template-columns: 1fr; } }
+
+.rail { border-right: 1px solid var(--line); padding: 6px 0; }
+@media (max-width: 860px) {
+  .rail { border-right: none; border-bottom: 1px solid var(--line);
+          display: flex; overflow-x: auto; }
+}
+.rail button {
+  display: block; width: 100%; text-align: left; background: none;
+  border: none; border-left: 3px solid transparent; cursor: pointer;
+  padding: 11px 16px; color: var(--ink-soft); font: inherit; font-size: 13.5px;
+  line-height: 1.35; transition: background .12s, color .12s;
+}
+@media (max-width: 860px) { .rail button { min-width: 210px; } }
+.rail button:hover { background: var(--sunken); color: var(--ink); }
+.rail button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rail button[aria-current="true"] {
+  border-left-color: var(--accent); background: var(--accent-w);
+  color: var(--ink); font-weight: 600;
+}
+.rail .rail-id {
+  font-family: "IBM Plex Mono", monospace; font-size: 10.5px;
+  color: var(--muted); display: block; margin-bottom: 2px; font-weight: 400;
+}
+
+.detail { padding: 22px 26px 26px; min-width: 0; }
+.detail-head {
+  display: flex; flex-wrap: wrap; gap: 18px; align-items: baseline;
+  justify-content: space-between; margin-bottom: 6px;
+}
+.detail-head h3 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+.detail-amount {
+  font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums;
+  font-size: 20px; font-weight: 500;
+}
+.case-note { font-size: 14.5px; margin: 8px 0 22px; max-width: 70ch; line-height: 1.6; }
+
+.facts { display: flex; flex-wrap: wrap; gap: 26px; margin-bottom: 24px; }
+.fact .eyebrow { display: block; margin-bottom: 3px; }
+.fact .val { font-family: "IBM Plex Mono", monospace; font-size: 13.5px; }
+.fact .val.cure { color: var(--cure); }
+
+/* --------------------------------------------------------- race track --- */
+.track-block { margin-bottom: 26px; }
+.track-legend {
+  display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 14px;
+  font-size: 11.5px; color: var(--muted);
+}
+.track-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key { width: 9px; height: 9px; border-radius: 1px; flex-shrink: 0; }
+.key.touch  { background: var(--ink-soft); }
+.key.win    { background: var(--accent); border-radius: 50%; }
+.key.curek  { background: var(--cure); width: 2px; height: 12px; border-radius: 0; }
+
+.lane { display: grid; grid-template-columns: 74px 1fr 108px; gap: 12px;
+        align-items: center; margin-bottom: 9px; }
+@media (max-width: 620px) { .lane { grid-template-columns: 62px 1fr; }
+                            .lane .lane-out { grid-column: 2; text-align: left; } }
+.lane-name { font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+             font-weight: 600; color: var(--muted); }
+.lane.is-agent .lane-name { color: var(--accent); }
+.lane.is-baseline .lane-name { color: var(--warn); }
+
+.track {
+  position: relative; height: 30px; background: var(--sunken);
+  border: 1px solid var(--line-soft); border-radius: 2px;
+}
+.cure-line {
+  position: absolute; top: -3px; bottom: -3px; width: 2px;
+  background: repeating-linear-gradient(to bottom, var(--cure) 0 3px, transparent 3px 6px);
+  transform: translateX(-1px);
+}
+.mark {
+  position: absolute; top: 50%; transform: translate(-50%, -50%);
+  width: 11px; height: 11px; border-radius: 2px; background: var(--ink-soft);
+  border: 1px solid var(--surface);
+}
+.lane.is-agent .mark { background: var(--accent); }
+.lane.is-baseline .mark { background: var(--warn); }
+.mark.recovery {
+  width: 13px; height: 13px; border-radius: 50%; border-width: 2px;
+}
+.lane.is-control .mark.recovery { background: var(--cure); }
+.lane-out { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
+            text-align: right; color: var(--muted); }
+.lane-out b { font-weight: 500; color: var(--ink-soft); }
+.axis { display: grid; grid-template-columns: 74px 1fr 108px; gap: 12px; margin-top: 2px; }
+@media (max-width: 620px) { .axis { grid-template-columns: 62px 1fr; } }
+.axis-days { position: relative; height: 16px; }
+.axis-days span {
+  position: absolute; transform: translateX(-50%); font-size: 10px;
+  color: var(--muted); font-family: "IBM Plex Mono", monospace;
+}
+
+/* --------------------------------------------------------- posterior --- */
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
+@media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+
+.bar-row { display: grid; grid-template-columns: 128px 1fr 44px;
+           gap: 9px; align-items: center; margin-bottom: 5px; font-size: 12.5px; }
+.bar-row .lbl { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis;
+                white-space: nowrap; }
+.bar-row .lbl.is-true { color: var(--cure); font-weight: 600; }
+.bar-track { height: 9px; background: var(--sunken); border-radius: 1px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--neutral); }
+.bar-fill.is-true { background: var(--cure); }
+.bar-row .pctv { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
+                 color: var(--muted); text-align: right; }
+
+/* ----------------------------------------------------------- ranking --- */
+.touch { border-top: 1px solid var(--line-soft); padding: 12px 0; }
+.touch:first-of-type { border-top: none; }
+.touch-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+.day-tag {
+  font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 500;
+  background: var(--accent-w); color: var(--accent);
+  padding: 2px 7px; border-radius: 2px;
+}
+.touch-action { font-weight: 600; font-size: 14px; }
+.touch-ev { font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--muted); }
+.cands { margin: 8px 0 0; padding: 0; list-style: none; }
+.cands li {
+  display: grid; grid-template-columns: 1fr auto; gap: 10px;
+  font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
+  color: var(--muted); padding: 2px 0 2px 14px;
+  border-left: 1px solid var(--line-soft);
+}
+.cands li.is-wait { color: var(--cure); border-left-color: var(--cure); }
+.cands li.is-wait em { font-style: normal; font-family: "IBM Plex Sans Condensed", sans-serif; }
+
+.blocklist { margin: 0; padding: 0; list-style: none;
+             display: flex; flex-wrap: wrap; gap: 5px; }
+.blocklist li {
+  font-family: "IBM Plex Mono", monospace; font-size: 11px;
+  background: var(--warn-w); color: var(--warn);
+  padding: 2px 8px; border-radius: 2px;
+}
+.notelist { margin: 8px 0 0; padding: 0; list-style: none;
+            font-size: 11.5px; color: var(--muted);
+            font-family: "IBM Plex Mono", monospace; }
+
+/* ------------------------------------------------------------- spend --- */
+.spend-bar { display: flex; height: 30px; border-radius: 2px; overflow: hidden;
+             border: 1px solid var(--line-soft); }
+.spend-seg { height: 100%; }
+.spend-seg.productive { background: var(--accent); }
+.spend-seg.selfcure   { background: var(--cure); }
+.spend-seg.nothing    { background: var(--warn); opacity: .55; }
+.spend-row { margin-bottom: 20px; }
+.spend-row .lane-name { margin-bottom: 6px; display: block; }
+.spend-keys { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 10px; font-size: 12px; }
+.spend-keys span { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+.spend-keys .num { color: var(--ink-soft); }
+
+/* -------------------------------------------------------- timing grid --- */
+.timing { display: grid; grid-template-columns: repeat(auto-fit, minmax(272px, 1fr)); gap: 22px; }
+.tcard { padding: 16px 18px; }
+.tcard h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600;
+            font-family: "IBM Plex Mono", monospace; }
+.tcard .tmeta { font-size: 11.5px; color: var(--muted); margin-bottom: 12px; }
+.tbars { display: flex; align-items: flex-end; gap: 5px; height: 68px; }
+.tbar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+        align-items: center; gap: 4px; height: 100%; }
+.tbar .fill { width: 100%; background: var(--accent); border-radius: 1px 1px 0 0; min-height: 2px; }
+.tbar.none .fill { background: var(--neutral); opacity: .45; }
+.tbar .tlab { font-size: 9.5px; color: var(--muted); font-family: "IBM Plex Mono", monospace; }
+
+footer {
+  border-top: 1px solid var(--line); margin-top: 8px; padding-top: 20px;
+  font-size: 12.5px; color: var(--muted); max-width: 76ch;
+}
+footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
+              background: var(--sunken); padding: 1px 5px; border-radius: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <div>
+      <span class="eyebrow">Failed-payment recovery &middot; batch simulation</span>
+      <h1>Recovery Ledger</h1>
+      <p class="standfirst prose">
+        Three policies run the same 2,000 failed payments over the same fourteen days.
+        Each one races a self-cure day the engine cannot see. Only the money that would
+        <em>not</em> have arrived on its own is counted.
+      </p>
+      <div class="chips">
+        <span class="chip" id="chip-n"></span>
+        <span class="chip" id="chip-seed"></span>
+        <span class="chip" id="chip-horizon"></span>
+        <span class="chip">simulated end to end</span>
+      </div>
+    </div>
+    <div class="headline">
+      <span class="eyebrow">Net incremental vs holdout</span>
+      <span class="figure" id="headline-figure"></span>
+      <span class="sub" id="headline-sub"></span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <section>
+    <div class="sec-head"><h2>The three arms</h2></div>
+    <p class="sec-note prose">
+      Gross recovery flatters every dunning tool, because a large share of failed payments
+      self-cure. The line that matters is the one beneath it: money recovered from customers
+      who would never have paid unprompted.
+    </p>
+    <div class="panel scroll-x">
+      <table class="ledger">
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th>Control</th>
+            <th class="col-baseline">Baseline</th>
+            <th class="col-agent">Agent</th>
+          </tr>
+        </thead>
+        <tbody id="ledger-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>Case inspector</h2></div>
+    <p class="sec-note prose">
+      Eight cases, each showing a different behaviour. The dashed violet line is the day the
+      customer would have paid regardless — the counterfactual every arm is racing, and the
+      one thing the policy is never allowed to see.
+    </p>
+    <div class="panel inspector">
+      <nav class="rail" id="rail" aria-label="Cases"></nav>
+      <div class="detail" id="detail"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>What the money bought</h2></div>
+    <p class="sec-note prose">
+      Every rupee spent lands in exactly one bucket. This replaced a contact-based
+      false-positive rate that contradicted its own flagship case — it ignored retries, and
+      its denominator flattered whichever arm happened to contact late.
+    </p>
+    <div class="panel" style="padding:20px 22px 18px">
+      <div id="spend"></div>
+      <div class="spend-keys">
+        <span><i class="key" style="background:var(--accent)"></i> Productive — bought money that was not coming</span>
+        <span><i class="key" style="background:var(--cure)"></i> Wasted on customers who paid anyway</span>
+        <span><i class="key" style="background:var(--warn);opacity:.55"></i> Bought nothing</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>When the agent chooses to act</h2></div>
+    <p class="sec-note prose">
+      Nothing tells the engine to wait. Timing falls out of the arithmetic: a dead card
+      never self-cures, so acting on day zero costs nothing in foregone savings — while an
+      insufficient-funds balance has a payday spike ahead of it worth waiting through.
+    </p>
+    <div class="timing" id="timing"></div>
+  </section>
+
+  <footer>
+    Every gateway, message and work queue in this system is simulated; the engine depends only
+    on interfaces, and a test parses the import graph to keep it that way. Recovery
+    probabilities are illustrative rather than fitted, so the absolute figures demonstrate the
+    machinery rather than forecast a book. Reproduce with
+    <code>python3 main.py --n 2000 --seed 42</code>.
+  </footer>
+</div>
+
+<script type="application/json" id="payload">{
+ "meta": {
+  "n": 2000,
+  "seed": 42,
+  "horizon": 14,
+  "cadence": 3,
+  "currency": "INR"
+ },
+ "summary": {
+  "control": {
+   "arm": "control",
+   "n": 2000,
+   "amount_at_risk": 1829773.150000003,
+   "recovered_amount": 416682.95,
+   "recovered_count": 487,
+   "recovery_rate": 0.2435,
+   "incremental_amount": 0,
+   "incremental_count": 0,
+   "cost": 0.0,
+   "net_incremental": 0.0,
+   "accelerated_count": 0,
+   "median_days_saved": 0.0,
+   "touches": 0,
+   "contacts": 0,
+   "contacts_per_recovery": 0.0,
+   "productive_spend": 0,
+   "wasted_spend_self_cure": 0.0,
+   "wasted_spend_no_recovery": 0.0,
+   "wasted_spend_total": 0.0,
+   "events_touched": 0,
+   "events_touched_that_self_cured": 0,
+   "touched_self_cure_rate": 0.0,
+   "cost_per_incremental": 0.0,
+   "compliance_violations": 0,
+   "constraint_blocks": 0,
+   "human_review": 0,
+   "human_review_rate": 0.0,
+   "no_touch_rate": 1.0,
+   "diagnosis_accuracy": 0.824,
+   "mean_confidence": 0.8244991000000029,
+   "median_days_to_recovery": 5
+  },
+  "baseline": {
+   "arm": "baseline",
+   "n": 2000,
+   "amount_at_risk": 1829773.150000003,
+   "recovered_amount": 572836.1099999988,
+   "recovered_count": 656,
+   "recovery_rate": 0.328,
+   "incremental_amount": 156153.15999999995,
+   "incremental_count": 169,
+   "cost": 51916.600000001075,
+   "net_incremental": 104236.55999999886,
+   "accelerated_count": 37,
+   "median_days_saved": 4,
+   "touches": 7600,
+   "contacts": 2683,
+   "contacts_per_recovery": 4.089939024390244,
+   "productive_spend": 3282.399999999999,
+   "wasted_spend_self_cure": 7175.399999999989,
+   "wasted_spend_no_recovery": 41458.800000000956,
+   "wasted_spend_total": 48634.20000000094,
+   "events_touched": 1835,
+   "events_touched_that_self_cured": 429,
+   "touched_self_cure_rate": 0.2337874659400545,
+   "cost_per_incremental": 0.3324722983511899,
+   "compliance_violations": 1263,
+   "constraint_blocks": 0,
+   "human_review": 0,
+   "human_review_rate": 0.0,
+   "no_touch_rate": 0.0825,
+   "diagnosis_accuracy": 0.824,
+   "mean_confidence": 0.8244991000000029,
+   "median_days_to_recovery": 5.0
+  },
+  "agent": {
+   "arm": "agent",
+   "n": 2000,
+   "amount_at_risk": 1829773.150000003,
+   "recovered_amount": 1129867.7100000002,
+   "recovered_count": 1228,
+   "recovery_rate": 0.614,
+   "incremental_amount": 713184.7599999993,
+   "incremental_count": 741,
+   "cost": 66017.30000000012,
+   "net_incremental": 647167.4599999991,
+   "accelerated_count": 77,
+   "median_days_saved": 4,
+   "touches": 3587,
+   "contacts": 1749,
+   "contacts_per_recovery": 1.4242671009771988,
+   "productive_spend": 8857.290000000012,
+   "wasted_spend_self_cure": 5644.410000000004,
+   "wasted_spend_no_recovery": 51515.59999999999,
+   "wasted_spend_total": 57160.009999999995,
+   "events_touched": 1762,
+   "events_touched_that_self_cured": 266,
+   "touched_self_cure_rate": 0.15096481271282633,
+   "cost_per_incremental": 0.09256689669027726,
+   "compliance_violations": 0,
+   "constraint_blocks": 3407,
+   "human_review": 100,
+   "human_review_rate": 0.05,
+   "no_touch_rate": 0.119,
+   "diagnosis_accuracy": 0.824,
+   "mean_confidence": 0.8244991000000029,
+   "median_days_to_recovery": 3.0
+  }
+ },
+ "by_cause": {
+  "control": {
+   "issuer_unavailable": 0.2653061224489796,
+   "insufficient_funds": 0.47368421052631576,
+   "expired_card": 0.05339805825242718,
+   "3ds_abandon": 0.15228426395939088,
+   "fraud_suspected": 0.009345794392523364,
+   "velocity_block": 0.1683673469387755
+  },
+  "baseline": {
+   "issuer_unavailable": 0.46530612244897956,
+   "insufficient_funds": 0.5170278637770898,
+   "expired_card": 0.14563106796116504,
+   "3ds_abandon": 0.23857868020304568,
+   "fraud_suspected": 0.037383177570093455,
+   "velocity_block": 0.25510204081632654
+  },
+  "agent": {
+   "issuer_unavailable": 0.7061224489795919,
+   "insufficient_funds": 0.6547987616099071,
+   "expired_card": 0.6796116504854369,
+   "3ds_abandon": 0.6116751269035533,
+   "fraud_suspected": 0.06542056074766354,
+   "velocity_block": 0.5306122448979592
+  }
+ },
+ "actions": {
+  "retry_scheduled": 1441,
+  "card_update_prompt": 767,
+  "reattempt_link": 561,
+  "human_escalation": 308,
+  "installment_offer": 253,
+  "(no touch)": 238,
+  "sms_nudge": 167,
+  "retry_now": 89,
+  "whatsapp_nudge": 1
+ },
+ "timing": {
+  "insufficient_funds": {
+   "hist": {
+    "9": 231,
+    "none": 117,
+    "0": 274,
+    "6": 24
+   },
+   "n": 646,
+   "cure_total": 0.4602
+  },
+  "expired_card": {
+   "hist": {
+    "0": 368,
+    "6": 23,
+    "none": 11,
+    "9": 10
+   },
+   "n": 412,
+   "cure_total": 0.0546
+  },
+  "issuer_unavailable": {
+   "hist": {
+    "none": 50,
+    "0": 75,
+    "3": 68,
+    "6": 39,
+    "9": 13
+   },
+   "n": 245,
+   "cure_total": 0.261
+  },
+  "3ds_abandon": {
+   "hist": {
+    "0": 304,
+    "none": 31,
+    "6": 13,
+    "3": 38,
+    "9": 8
+   },
+   "n": 394,
+   "cure_total": 0.1552
+  },
+  "fraud_suspected": {
+   "hist": {
+    "0": 28,
+    "9": 58,
+    "6": 21
+   },
+   "n": 107,
+   "cure_total": 0.0208
+  },
+  "velocity_block": {
+   "hist": {
+    "9": 106,
+    "6": 58,
+    "none": 29,
+    "0": 3
+   },
+   "n": 196,
+   "cure_total": 0.1812
+  }
+ },
+ "cases": [
+  {
+   "event_id": "evt_00019",
+   "label": "Agent waits out the payday spike",
+   "note": "The baseline burns four touches on a customer who pays on day 12 regardless. The agent declines to act three times \u2014 you can see the option value of waiting ranked second \u2014 then acts once on day 9.",
+   "amount": 577.76,
+   "currency": "INR",
+   "observed_code": "insufficient_funds",
+   "true_root_cause": "insufficient_funds",
+   "posterior": {
+    "insufficient_funds": 1.0
+   },
+   "confidence": 1.0,
+   "diagnosis_correct": true,
+   "cure_day": 12,
+   "would_self_cure": true,
+   "blocked": [],
+   "gate_notes": [],
+   "human_review": false,
+   "arms": {
+    "control": {
+     "touches": [],
+     "recovered": true,
+     "recovery_day": 12,
+     "cost": 0.0,
+     "attributed_to": "self_cure",
+     "stop_reason": "payment_received"
+    },
+    "baseline": {
+     "touches": [
+      {
+       "day": 0,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 3,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 6,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 9,
+       "action": "email_nudge",
+       "ev": 0.0,
+       "cost": 4.2,
+       "candidates": []
+      }
+     ],
+     "recovered": true,
+     "recovery_day": 12,
+     "cost": 28.2,
+     "attributed_to": "self_cure",
+     "stop_reason": "payment_received"
+    },
+    "agent": {
+     "touches": [
+      {
+       "day": 9,
+       "action": "retry_scheduled",
+       "ev": 93.24,
+       "cost": 8.0,
+       "candidates": [
+        {
+         "action": "retry_scheduled",
+         "expected_value": 93.24,
+         "per_cause": {
+          "insufficient_funds": 101.24
+         }
+        },
+        {
+         "action": "no_action",
+         "expected_value": 82.8,
+         "per_cause": {
+          "__option_value_of_waiting__": 82.8
+         }
+        },
+        {
+         "action": "installment_offer",
+         "expected_value": 61.3,
+         "per_cause": {
+          "insufficient_funds": 82.83
+         }
+        },
+        {
+         "action": "whatsapp_nudge",
+         "expected_value": 31.82,
+         "per_cause": {
+          "insufficient_funds": 36.82
+         }
+        },
+        {
+         "action": "sms_nudge",
+         "expected_value": 31.32,
+         "per_cause": {
+          "insufficient_funds": 36.82
+         }
+        }
+       ]
+      }
+     ],
+     "recovered": true,
+     "recovery_day": 10,
+     "cost": 8.0,
+     "attributed_to": "action",
+     "stop_reason": "payment_received"
+    }
+   }
+  },
+  {
+   "event_id": "evt_00009",
+   "label": "Restraint: never touched, paid anyway",
+   "note": "Every candidate action priced below the option value of doing nothing, so the engine spent nothing. The money arrived on its own.",
+   "amount": 303.74,
+   "currency": "INR",
+   "observed_code": "insufficient_funds",
+   "true_root_cause": "insufficient_funds",
+   "posterior": {
+    "insufficient_funds": 1.0
+   },
+   "confidence": 1.0,
+   "diagnosis_correct": true,
+   "cure_day": 6,
+   "would_self_cure": true,
+   "blocked": [],
+   "gate_notes": [
+    "quiet_hours_timeshifted: naive slot 04:00 -> 10:00 local"
+   ],
+   "human_review": false,
+   "arms": {
+    "control": {
+     "touches": [],
+     "recovered": true,
+     "recovery_day": 6,
+     "cost": 0.0,
+     "attributed_to": "self_cure",
+     "stop_reason": "payment_received"
+    },
+    "baseline": {
+     "touches": [
+      {
+       "day": 0,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 3,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      }
+     ],
+     "recovered": true,
+     "recovery_day": 5,
+     "cost": 16.0,
+     "attributed_to": "action",
+     "stop_reason": "payment_received"
+    },
+    "agent": {
+     "touches": [],
+     "recovered": true,
+     "recovery_day": 6,
+     "cost": 0.0,
+     "attributed_to": "self_cure",
+     "stop_reason": "payment_received"
+    }
+   }
+  },
+  {
+   "event_id": "evt_00005",
+   "label": "Dispute filed \u2014 all automation halted",
+   "note": "A chargeback halts every automated path. The only survivors of the gate are no_action and a mandatory human review.",
+   "amount": 492.26,
+   "currency": "INR",
+   "observed_code": "generic_decline",
+   "true_root_cause": "fraud_suspected",
+   "posterior": {
+    "insufficient_funds": 0.1393,
+    "expired_card": 0.1639,
+    "issuer_unavailable": 0.1475,
+    "3ds_abandon": 0.0738,
+    "fraud_suspected": 0.1475,
+    "velocity_block": 0.3279
+   },
+   "confidence": 0.3279,
+   "diagnosis_correct": false,
+   "cure_day": null,
+   "would_self_cure": false,
+   "blocked": [
+    "card_update_prompt:dispute_filed",
+    "email_nudge:dispute_filed",
+    "installment_offer:dispute_filed",
+    "reattempt_link:dispute_filed",
+    "retry_now:dispute_filed",
+    "retry_scheduled:dispute_filed",
+    "sms_nudge:dispute_filed",
+    "whatsapp_nudge:dispute_filed"
+   ],
+   "gate_notes": [
+    "dispute_filed: automated activity halted, mandatory human review"
+   ],
+   "human_review": true,
+   "arms": {
+    "control": {
+     "touches": [],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 0.0,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    },
+    "baseline": {
+     "touches": [],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 0.0,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    },
+    "agent": {
+     "touches": [
+      {
+       "day": 0,
+       "action": "human_escalation",
+       "ev": 0.0,
+       "cost": 120.0,
+       "candidates": []
+      },
+      {
+       "day": 3,
+       "action": "human_escalation",
+       "ev": 0.0,
+       "cost": 120.0,
+       "candidates": []
+      },
+      {
+       "day": 6,
+       "action": "human_escalation",
+       "ev": 0.0,
+       "cost": 120.0,
+       "candidates": []
+      },
+      {
+       "day": 9,
+       "action": "human_escalation",
+       "ev": 0.0,
+       "cost": 120.0,
+       "candidates": []
+      },
+      {
+       "day": 12,
+       "action": "human_escalation",
+       "ev": 0.0,
+       "cost": 120.0,
+       "candidates": []
+      }
+     ],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 600.0,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    }
+   }
+  },
+  {
+   "event_id": "evt_00566",
+   "label": "Ambiguous diagnosis on a large balance",
+   "note": "Confidence sits below the threshold and the balance is large, so the second gate overrides the ranker and routes it to a person.",
+   "amount": 13962.04,
+   "currency": "INR",
+   "observed_code": "do_not_honor",
+   "true_root_cause": "insufficient_funds",
+   "posterior": {
+    "insufficient_funds": 0.4,
+    "fraud_suspected": 0.2471,
+    "velocity_block": 0.3529
+   },
+   "confidence": 0.4,
+   "diagnosis_correct": true,
+   "cure_day": null,
+   "would_self_cure": false,
+   "blocked": [
+    "installment_offer:above_concession_ceiling"
+   ],
+   "gate_notes": [
+    "low_confidence_high_value",
+    "quiet_hours_timeshifted: naive slot 22:00 -> 10:00 local"
+   ],
+   "human_review": true,
+   "arms": {
+    "control": {
+     "touches": [],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 0.0,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    },
+    "baseline": {
+     "touches": [
+      {
+       "day": 0,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 3,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 6,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 9,
+       "action": "email_nudge",
+       "ev": 0.0,
+       "cost": 4.2,
+       "candidates": []
+      },
+      {
+       "day": 12,
+       "action": "email_nudge",
+       "ev": 0.0,
+       "cost": 8.2,
+       "candidates": []
+      }
+     ],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 36.4,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    },
+    "agent": {
+     "touches": [
+      {
+       "day": 0,
+       "action": "human_escalation",
+       "ev": 0.0,
+       "cost": 120.0,
+       "candidates": []
+      },
+      {
+       "day": 3,
+       "action": "human_escalation",
+       "ev": 0.0,
+       "cost": 120.0,
+       "candidates": []
+      },
+      {
+       "day": 6,
+       "action": "human_escalation",
+       "ev": 0.0,
+       "cost": 120.0,
+       "candidates": []
+      },
+      {
+       "day": 9,
+       "action": "human_escalation",
+       "ev": 0.0,
+       "cost": 120.0,
+       "candidates": []
+      },
+      {
+       "day": 12,
+       "action": "human_escalation",
+       "ev": 0.0,
+       "cost": 120.0,
+       "candidates": []
+      }
+     ],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 600.0,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    }
+   }
+  },
+  {
+   "event_id": "evt_00305",
+   "label": "Dead card: act immediately, no reason to wait",
+   "note": "An expired card essentially never self-cures, so waiting buys nothing and the engine acts on day zero.",
+   "amount": 3850.28,
+   "currency": "INR",
+   "observed_code": "expired_card",
+   "true_root_cause": "expired_card",
+   "posterior": {
+    "expired_card": 1.0
+   },
+   "confidence": 1.0,
+   "diagnosis_correct": true,
+   "cure_day": null,
+   "would_self_cure": false,
+   "blocked": [],
+   "gate_notes": [],
+   "human_review": false,
+   "arms": {
+    "control": {
+     "touches": [],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 0.0,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    },
+    "baseline": {
+     "touches": [
+      {
+       "day": 0,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 3,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 6,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 9,
+       "action": "email_nudge",
+       "ev": 0.0,
+       "cost": 0.2,
+       "candidates": []
+      },
+      {
+       "day": 12,
+       "action": "email_nudge",
+       "ev": 0.0,
+       "cost": 4.2,
+       "candidates": []
+      }
+     ],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 28.4,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    },
+    "agent": {
+     "touches": [
+      {
+       "day": 0,
+       "action": "card_update_prompt",
+       "ev": 2001.6,
+       "cost": 0.5,
+       "candidates": [
+        {
+         "action": "card_update_prompt",
+         "expected_value": 2001.6,
+         "per_cause": {
+          "expired_card": 2002.1
+         }
+        },
+        {
+         "action": "no_action",
+         "expected_value": 1995.83,
+         "per_cause": {
+          "__option_value_of_waiting__": 1995.83
+         }
+        },
+        {
+         "action": "sms_nudge",
+         "expected_value": 362.52,
+         "per_cause": {
+          "expired_card": 364.02
+         }
+        },
+        {
+         "action": "human_escalation",
+         "expected_value": 316.82,
+         "per_cause": {
+          "expired_card": 436.82
+         }
+        },
+        {
+         "action": "email_nudge",
+         "expected_value": 291.01,
+         "per_cause": {
+          "expired_card": 291.21
+         }
+        }
+       ]
+      },
+      {
+       "day": 3,
+       "action": "card_update_prompt",
+       "ev": 907.34,
+       "cost": 4.5,
+       "candidates": [
+        {
+         "action": "card_update_prompt",
+         "expected_value": 907.34,
+         "per_cause": {
+          "expired_card": 911.84
+         }
+        },
+        {
+         "action": "no_action",
+         "expected_value": 901.62,
+         "per_cause": {
+          "__option_value_of_waiting__": 901.62
+         }
+        },
+        {
+         "action": "sms_nudge",
+         "expected_value": 362.92,
+         "per_cause": {
+          "expired_card": 368.42
+         }
+        },
+        {
+         "action": "human_escalation",
+         "expected_value": 322.11,
+         "per_cause": {
+          "expired_card": 442.11
+         }
+        },
+        {
+         "action": "email_nudge",
+         "expected_value": 290.54,
+         "per_cause": {
+          "expired_card": 294.74
+         }
+        }
+       ]
+      },
+      {
+       "day": 6,
+       "action": "card_update_prompt",
+       "ev": 406.79,
+       "cost": 8.5,
+       "candidates": [
+        {
+         "action": "card_update_prompt",
+         "expected_value": 406.79,
+         "per_cause": {
+          "expired_card": 415.29
+         }
+        },
+        {
+         "action": "no_action",
+         "expected_value": 401.12,
+         "per_cause": {
+          "__option_value_of_waiting__": 401.12
+         }
+        },
+        {
+         "action": "sms_nudge",
+         "expected_value": 363.38,
+         "per_cause": {
+          "expired_card": 372.88
+         }
+        },
+        {
+         "action": "human_escalation",
+         "expected_value": 327.45,
+         "per_cause": {
+          "expired_card": 447.45
+         }
+        },
+        {
+         "action": "email_nudge",
+         "expected_value": 290.1,
+         "per_cause": {
+          "expired_card": 298.3
+         }
+        }
+       ]
+      }
+     ],
+     "recovered": true,
+     "recovery_day": 7,
+     "cost": 13.5,
+     "attributed_to": "action",
+     "stop_reason": "payment_received"
+    }
+   }
+  },
+  {
+   "event_id": "evt_00126",
+   "label": "One code, three possible causes",
+   "note": "The decline code is emitted by three different causes. The engine scores each action against all three, weighted by belief.",
+   "amount": 3152.0,
+   "currency": "INR",
+   "observed_code": "do_not_honor",
+   "true_root_cause": "insufficient_funds",
+   "posterior": {
+    "insufficient_funds": 0.4,
+    "fraud_suspected": 0.2471,
+    "velocity_block": 0.3529
+   },
+   "confidence": 0.4,
+   "diagnosis_correct": true,
+   "cure_day": null,
+   "would_self_cure": false,
+   "blocked": [],
+   "gate_notes": [
+    "quiet_hours_timeshifted: naive slot 23:00 -> 10:00 local"
+   ],
+   "human_review": false,
+   "arms": {
+    "control": {
+     "touches": [],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 0.0,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    },
+    "baseline": {
+     "touches": [
+      {
+       "day": 0,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 3,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 6,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 9,
+       "action": "email_nudge",
+       "ev": 0.0,
+       "cost": 4.2,
+       "candidates": []
+      },
+      {
+       "day": 12,
+       "action": "email_nudge",
+       "ev": 0.0,
+       "cost": 8.2,
+       "candidates": []
+      }
+     ],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 36.4,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    },
+    "agent": {
+     "touches": [
+      {
+       "day": 6,
+       "action": "retry_scheduled",
+       "ev": 495.28,
+       "cost": 8.0,
+       "candidates": [
+        {
+         "action": "retry_scheduled",
+         "expected_value": 495.28,
+         "per_cause": {
+          "insufficient_funds": 483.04,
+          "fraud_suspected": -126.46,
+          "velocity_block": 967.03
+         }
+        },
+        {
+         "action": "no_action",
+         "expected_value": 494.76,
+         "per_cause": {
+          "__option_value_of_waiting__": 494.76
+         }
+        },
+        {
+         "action": "installment_offer",
+         "expected_value": 59.33,
+         "per_cause": {
+          "insufficient_funds": 395.22,
+          "fraud_suspected": 0.0,
+          "velocity_block": 0.0
+         }
+        },
+        {
+         "action": "whatsapp_nudge",
+         "expected_value": 57.47,
+         "per_cause": {
+          "insufficient_funds": 175.65,
+          "fraud_suspected": -31.52,
+          "velocity_block": 0.0
+         }
+        },
+        {
+         "action": "sms_nudge",
+         "expected_value": 56.97,
+         "per_cause": {
+          "insufficient_funds": 175.65,
+          "fraud_suspected": -31.52,
+          "velocity_block": 0.0
+         }
+        }
+       ]
+      },
+      {
+       "day": 9,
+       "action": "retry_scheduled",
+       "ev": 213.14,
+       "cost": 8.0,
+       "candidates": [
+        {
+         "action": "retry_scheduled",
+         "expected_value": 213.14,
+         "per_cause": {
+          "insufficient_funds": 248.55,
+          "fraud_suspected": -143.52,
+          "velocity_block": 445.33
+         }
+        },
+        {
+         "action": "no_action",
+         "expected_value": 184.38,
+         "per_cause": {
+          "__option_value_of_waiting__": 184.38
+         }
+        },
+        {
+         "action": "installment_offer",
+         "expected_value": 82.0,
+         "per_cause": {
+          "insufficient_funds": 451.91,
+          "fraud_suspected": 0.0,
+          "velocity_block": 0.0
+         }
+        },
+        {
+         "action": "whatsapp_nudge",
+         "expected_value": 67.55,
+         "per_cause": {
+          "insufficient_funds": 200.85,
+          "fraud_suspected": -31.52,
+          "velocity_block": 0.0
+         }
+        },
+        {
+         "action": "sms_nudge",
+         "expected_value": 67.05,
+         "per_cause": {
+          "insufficient_funds": 200.85,
+          "fraud_suspected": -31.52,
+          "velocity_block": 0.0
+         }
+        }
+       ]
+      },
+      {
+       "day": 12,
+       "action": "installment_offer",
+       "ev": 75.87,
+       "cost": 98.76,
+       "candidates": [
+        {
+         "action": "installment_offer",
+         "expected_value": 75.87,
+         "per_cause": {
+          "insufficient_funds": 436.58,
+          "fraud_suspected": 0.0,
+          "velocity_block": 0.0
+         }
+        },
+        {
+         "action": "whatsapp_nudge",
+         "expected_value": 64.83,
+         "per_cause": {
+          "insufficient_funds": 194.04,
+          "fraud_suspected": -31.52,
+          "velocity_block": 0.0
+         }
+        },
+        {
+         "action": "sms_nudge",
+         "expected_value": 64.33,
+         "per_cause": {
+          "insufficient_funds": 194.04,
+          "fraud_suspected": -31.52,
+          "velocity_block": 0.0
+         }
+        },
+        {
+         "action": "retry_scheduled",
+         "expected_value": 62.19,
+         "per_cause": {
+          "insufficient_funds": 108.05,
+          "fraud_suspected": -151.87,
+          "velocity_block": 182.72
+         }
+        },
+        {
+         "action": "human_escalation",
+         "expected_value": 52.77,
+         "per_cause": {
+          "insufficient_funds": 145.53,
+          "fraud_suspected": 141.41,
+          "velocity_block": 225.58
+         }
+        }
+       ]
+      }
+     ],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 114.76,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    }
+   }
+  },
+  {
+   "event_id": "evt_00083",
+   "label": "Opted out \u2014 every contact blocked",
+   "note": "The customer has opted out. Every customer-facing action is removed before ranking; only internal review remains.",
+   "amount": 1834.17,
+   "currency": "INR",
+   "observed_code": "insufficient_funds",
+   "true_root_cause": "insufficient_funds",
+   "posterior": {
+    "insufficient_funds": 1.0
+   },
+   "confidence": 1.0,
+   "diagnosis_correct": true,
+   "cure_day": 5,
+   "would_self_cure": true,
+   "blocked": [
+    "installment_offer:opted_out",
+    "sms_nudge:opted_out",
+    "whatsapp_nudge:opted_out"
+   ],
+   "gate_notes": [
+    "quiet_hours_timeshifted: naive slot 22:00 -> 10:00 local"
+   ],
+   "human_review": false,
+   "arms": {
+    "control": {
+     "touches": [],
+     "recovered": true,
+     "recovery_day": 5,
+     "cost": 0.0,
+     "attributed_to": "self_cure",
+     "stop_reason": "payment_received"
+    },
+    "baseline": {
+     "touches": [],
+     "recovered": true,
+     "recovery_day": 5,
+     "cost": 0.0,
+     "attributed_to": "self_cure",
+     "stop_reason": "payment_received"
+    },
+    "agent": {
+     "touches": [
+      {
+       "day": 0,
+       "action": "retry_scheduled",
+       "ev": 209.83,
+       "cost": 8.0,
+       "candidates": [
+        {
+         "action": "retry_scheduled",
+         "expected_value": 209.83,
+         "per_cause": {
+          "insufficient_funds": 217.83
+         }
+        },
+        {
+         "action": "no_action",
+         "expected_value": 207.43,
+         "per_cause": {
+          "__option_value_of_waiting__": 207.43
+         }
+        },
+        {
+         "action": "retry_now",
+         "expected_value": 41.51,
+         "per_cause": {
+          "insufficient_funds": 49.51
+         }
+        },
+        {
+         "action": "human_escalation",
+         "expected_value": -60.59,
+         "per_cause": {
+          "insufficient_funds": 59.41
+         }
+        }
+       ]
+      },
+      {
+       "day": 3,
+       "action": "retry_scheduled",
+       "ev": 94.57,
+       "cost": 8.0,
+       "candidates": [
+        {
+         "action": "retry_scheduled",
+         "expected_value": 94.57,
+         "per_cause": {
+          "insufficient_funds": 102.57
+         }
+        },
+        {
+         "action": "no_action",
+         "expected_value": 93.33,
+         "per_cause": {
+          "__option_value_of_waiting__": 93.33
+         }
+        },
+        {
+         "action": "retry_now",
+         "expected_value": 43.8,
+         "per_cause": {
+          "insufficient_funds": 51.8
+         }
+        },
+        {
+         "action": "human_escalation",
+         "expected_value": -57.84,
+         "per_cause": {
+          "insufficient_funds": 62.16
+         }
+        }
+       ]
+      }
+     ],
+     "recovered": true,
+     "recovery_day": 5,
+     "cost": 16.0,
+     "attributed_to": "self_cure",
+     "stop_reason": "payment_received"
+    }
+   }
+  },
+  {
+   "event_id": "evt_00001",
+   "label": "Nothing works: spend that bought nothing",
+   "note": "The engine acted, the actions failed, and the customer never paid. This spend sits in the bought-nothing bucket.",
+   "amount": 264.57,
+   "currency": "INR",
+   "observed_code": "insufficient_funds",
+   "true_root_cause": "insufficient_funds",
+   "posterior": {
+    "insufficient_funds": 1.0
+   },
+   "confidence": 1.0,
+   "diagnosis_correct": true,
+   "cure_day": null,
+   "would_self_cure": false,
+   "blocked": [],
+   "gate_notes": [],
+   "human_review": false,
+   "arms": {
+    "control": {
+     "touches": [],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 0.0,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    },
+    "baseline": {
+     "touches": [
+      {
+       "day": 0,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 3,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 6,
+       "action": "retry_now",
+       "ev": 0.0,
+       "cost": 8.0,
+       "candidates": []
+      },
+      {
+       "day": 9,
+       "action": "email_nudge",
+       "ev": 0.0,
+       "cost": 8.2,
+       "candidates": []
+      },
+      {
+       "day": 12,
+       "action": "email_nudge",
+       "ev": 0.0,
+       "cost": 12.2,
+       "candidates": []
+      }
+     ],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 44.4,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    },
+    "agent": {
+     "touches": [
+      {
+       "day": 9,
+       "action": "retry_scheduled",
+       "ev": 38.36,
+       "cost": 8.0,
+       "candidates": [
+        {
+         "action": "retry_scheduled",
+         "expected_value": 38.36,
+         "per_cause": {
+          "insufficient_funds": 46.36
+         }
+        },
+        {
+         "action": "no_action",
+         "expected_value": 33.88,
+         "per_cause": {
+          "__option_value_of_waiting__": 33.88
+         }
+        },
+        {
+         "action": "installment_offer",
+         "expected_value": 21.79,
+         "per_cause": {
+          "insufficient_funds": 37.93
+         }
+        },
+        {
+         "action": "whatsapp_nudge",
+         "expected_value": 7.86,
+         "per_cause": {
+          "insufficient_funds": 16.86
+         }
+        },
+        {
+         "action": "sms_nudge",
+         "expected_value": 7.36,
+         "per_cause": {
+          "insufficient_funds": 16.86
+         }
+        }
+       ]
+      },
+      {
+       "day": 12,
+       "action": "installment_offer",
+       "ev": 20.51,
+       "cost": 16.14,
+       "candidates": [
+        {
+         "action": "installment_offer",
+         "expected_value": 20.51,
+         "per_cause": {
+          "insufficient_funds": 36.65
+         }
+        },
+        {
+         "action": "retry_scheduled",
+         "expected_value": 12.16,
+         "per_cause": {
+          "insufficient_funds": 20.16
+         }
+        },
+        {
+         "action": "whatsapp_nudge",
+         "expected_value": 7.29,
+         "per_cause": {
+          "insufficient_funds": 16.29
+         }
+        },
+        {
+         "action": "sms_nudge",
+         "expected_value": 6.79,
+         "per_cause": {
+          "insufficient_funds": 16.29
+         }
+        },
+        {
+         "action": "retry_now",
+         "expected_value": 2.18,
+         "per_cause": {
+          "insufficient_funds": 10.18
+         }
+        }
+       ]
+      }
+     ],
+     "recovered": false,
+     "recovery_day": null,
+     "cost": 24.14,
+     "attributed_to": null,
+     "stop_reason": "horizon_reached"
+    }
+   }
+  }
+ ]
+}</script>
+<script>
+(function () {
+  "use strict";
+  var D = JSON.parse(document.getElementById("payload").textContent);
+  var HORIZON = D.meta.horizon;
+
+  var inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+  var inr2 = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function money(v) { return "₹" + inr.format(Math.round(v)); }
+  function money2(v) { return "₹" + inr2.format(v); }
+  function pct(v) { return (v * 100).toFixed(1) + "%"; }
+  function num(v) { return inr.format(Math.round(v)); }
+  function dec(v) { return v.toFixed(2); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function pos(day) { return (day / HORIZON) * 100; }
+
+  /* ------------------------------------------------------- masthead --- */
+  document.getElementById("chip-n").textContent = num(D.meta.n) + " events";
+  document.getElementById("chip-seed").textContent = "seed " + D.meta.seed;
+  document.getElementById("chip-horizon").textContent = HORIZON + "-day horizon";
+  var agent = D.summary.agent, base = D.summary.baseline, ctrl = D.summary.control;
+  document.getElementById("headline-figure").textContent = money(agent.net_incremental);
+  document.getElementById("headline-sub").textContent =
+    "baseline " + money(base.net_incremental) + " · " + num(D.meta.n) + " events";
+
+  /* ---------------------------------------------------- arms ledger --- */
+  var ROWS = [
+    ["group", "Recovery"],
+    ["Gross recovered", "recovered_amount", money2],
+    ["Of which incremental", "incremental_amount", money2],
+    ["Recovery rate", "recovery_rate", pct],
+    ["group", "Effort"],
+    ["Touches sent", "touches", num],
+    ["Customer contacts", "contacts", num],
+    ["Contacts per recovery", "contacts_per_recovery", dec],
+    ["Cases never touched", "no_touch_rate", pct],
+    ["group", "Spend"],
+    ["Productive", "productive_spend", money2],
+    ["Wasted on self-curers", "wasted_spend_self_cure", money2],
+    ["Bought nothing", "wasted_spend_no_recovery", money2],
+    ["Events touched that self-cured", "touched_self_cure_rate", pct],
+    ["group", "Timing"],
+    ["Median days to recovery", "median_days_to_recovery", dec],
+    ["Accelerated recoveries", "accelerated_count", num],
+    ["group", "Governance"],
+    ["Compliance violations", "compliance_violations", num],
+    ["Constraint-gate blocks", "constraint_blocks", num],
+    ["Human review rate", "human_review_rate", pct]
+  ];
+  var tbody = document.getElementById("ledger-body");
+  ROWS.forEach(function (row) {
+    var tr = el("tr");
+    if (row[0] === "group") {
+      tr.className = "group-label";
+      var td = el("td", null, row[1]);
+      td.colSpan = 4;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    tr.appendChild(el("td", null, row[0]));
+    [["control", ctrl, ""], ["baseline", base, "warn-col"], ["agent", agent, "agent-col"]]
+      .forEach(function (a) {
+        tr.appendChild(el("td", "v " + a[2], row[2](a[1][row[1]])));
+      });
+    tbody.appendChild(tr);
+  });
+  var totalRow = el("tr", "rule total");
+  totalRow.appendChild(el("td", null, "Net incremental (incremental − cost)"));
+  [["", ctrl], ["warn-col", base], ["agent-col", agent]].forEach(function (a) {
+    totalRow.appendChild(el("td", "v " + a[0], money2(a[1].net_incremental)));
+  });
+  tbody.appendChild(totalRow);
+
+  /* --------------------------------------------------------- spend --- */
+  var spend = document.getElementById("spend");
+  ["baseline", "agent"].forEach(function (arm) {
+    var s = D.summary[arm];
+    var total = s.productive_spend + s.wasted_spend_self_cure + s.wasted_spend_no_recovery;
+    var row = el("div", "spend-row");
+    var name = el("span", "lane-name", arm + " — " + money2(total) + " spent");
+    name.style.color = arm === "agent" ? "var(--accent)" : "var(--warn)";
+    row.appendChild(name);
+    var bar = el("div", "spend-bar");
+    [["productive", s.productive_spend], ["selfcure", s.wasted_spend_self_cure],
+     ["nothing", s.wasted_spend_no_recovery]].forEach(function (seg) {
+      if (seg[1] <= 0) return;
+      var d = el("div", "spend-seg " + seg[0]);
+      d.style.width = (seg[1] / total * 100) + "%";
+      d.title = seg[0] + ": " + money2(seg[1]);
+      bar.appendChild(d);
+    });
+    row.appendChild(bar);
+    var caption = el("div", "lane-out");
+    caption.style.textAlign = "left";
+    caption.style.marginTop = "6px";
+    caption.textContent = "productive " + money2(s.productive_spend)
+      + "  ·  self-curers " + money2(s.wasted_spend_self_cure)
+      + "  ·  nothing " + money2(s.wasted_spend_no_recovery);
+    row.appendChild(caption);
+    spend.appendChild(row);
+  });
+
+  /* -------------------------------------------------------- timing --- */
+  var timing = document.getElementById("timing");
+  Object.keys(D.timing).forEach(function (cause) {
+    var t = D.timing[cause];
+    var card = el("div", "panel tcard");
+    card.appendChild(el("h4", null, cause));
+    card.appendChild(el("div", "tmeta",
+      num(t.n) + " cases · " + pct(t.cure_total) + " self-cure unprompted"));
+    var days = ["0", "3", "6", "9", "12", "none"];
+    var max = Math.max.apply(null, days.map(function (d) { return t.hist[d] || 0; })) || 1;
+    var bars = el("div", "tbars");
+    days.forEach(function (d) {
+      var v = t.hist[d] || 0;
+      var b = el("div", "tbar" + (d === "none" ? " none" : ""));
+      var fill = el("div", "fill");
+      fill.style.height = Math.max(2, (v / max) * 52) + "px";
+      fill.title = v + " cases";
+      b.appendChild(fill);
+      b.appendChild(el("div", "tlab", d === "none" ? "—" : "d" + d));
+      bars.appendChild(b);
+    });
+    card.appendChild(bars);
+    timing.appendChild(card);
+  });
+
+  /* ----------------------------------------------- case inspector --- */
+  var rail = document.getElementById("rail");
+  var detail = document.getElementById("detail");
+  var ARMS = ["control", "baseline", "agent"];
+
+  function renderCase(c) {
+    detail.textContent = "";
+
+    var head = el("div", "detail-head");
+    var left = el("div");
+    left.appendChild(el("h3", null, c.label));
+    var idline = el("span", "eyebrow", c.event_id + " · code " + c.observed_code);
+    left.appendChild(idline);
+    head.appendChild(left);
+    head.appendChild(el("div", "detail-amount num", money2(c.amount)));
+    detail.appendChild(head);
+
+    if (c.note) detail.appendChild(el("p", "case-note prose", c.note));
+
+    var facts = el("div", "facts");
+    function fact(label, value, cls) {
+      var f = el("div", "fact");
+      f.appendChild(el("span", "eyebrow", label));
+      f.appendChild(el("span", "val " + (cls || ""), value));
+      facts.appendChild(f);
+    }
+    fact("True cause (hidden)", c.true_root_cause);
+    fact("Diagnosis confidence", pct(c.confidence) + (c.diagnosis_correct ? " ✓" : " ✗"));
+    fact("Would self-cure", c.would_self_cure ? "yes, day " + c.cure_day : "no",
+         c.would_self_cure ? "cure" : "");
+    if (c.human_review) fact("Routed to", "human review");
+    detail.appendChild(facts);
+
+    /* race track */
+    var block = el("div", "track-block");
+    var legend = el("div", "track-legend");
+    [["touch", "action taken"], ["win", "payment received"], ["curek", "day they would have paid anyway"]]
+      .forEach(function (k) {
+        var s = el("span");
+        s.appendChild(el("i", "key " + k[0]));
+        s.appendChild(document.createTextNode(k[1]));
+        legend.appendChild(s);
+      });
+    block.appendChild(legend);
+
+    ARMS.forEach(function (arm) {
+      var a = c.arms[arm];
+      var lane = el("div", "lane is-" + arm);
+      lane.appendChild(el("div", "lane-name", arm));
+
+      var track = el("div", "track");
+      if (c.cure_day !== null && c.cure_day !== undefined) {
+        var cl = el("div", "cure-line");
+        cl.style.left = pos(c.cure_day) + "%";
+        cl.title = "would have paid on day " + c.cure_day;
+        track.appendChild(cl);
+      }
+      a.touches.forEach(function (t) {
+        var m = el("div", "mark");
+        m.style.left = pos(t.day) + "%";
+        m.title = "day " + t.day + " — " + t.action + " (cost " + money2(t.cost) + ")";
+        track.appendChild(m);
+      });
+      if (a.recovered && a.recovery_day !== null) {
+        var w = el("div", "mark recovery");
+        w.style.left = pos(a.recovery_day) + "%";
+        w.title = "paid on day " + a.recovery_day + " (" + a.attributed_to + ")";
+        track.appendChild(w);
+      }
+      lane.appendChild(track);
+
+      var out = el("div", "lane-out");
+      if (a.recovered) {
+        out.innerHTML = "<b>day " + a.recovery_day + "</b><br>" + money2(a.cost) + " spent";
+      } else {
+        out.innerHTML = "<b>not recovered</b><br>" + money2(a.cost) + " spent";
+      }
+      lane.appendChild(out);
+      block.appendChild(lane);
+    });
+
+    var axis = el("div", "axis");
+    axis.appendChild(el("div"));
+    var days = el("div", "axis-days");
+    [0, 3, 6, 9, 12, 14].forEach(function (d) {
+      var s = el("span", null, "d" + d);
+      s.style.left = pos(d) + "%";
+      days.appendChild(s);
+    });
+    axis.appendChild(days);
+    block.appendChild(axis);
+    detail.appendChild(block);
+
+    /* two columns: posterior + agent ranking */
+    var cols = el("div", "cols");
+
+    var pcol = el("div");
+    pcol.appendChild(el("span", "eyebrow", "What the engine believed"));
+    pcol.appendChild(el("p", "sec-note prose",
+      "The decline code is a noisy signal. Bayes over the emission matrix, not a lookup."));
+    var causes = Object.keys(c.posterior).sort(function (a, b) {
+      return c.posterior[b] - c.posterior[a];
+    });
+    causes.forEach(function (cause) {
+      var v = c.posterior[cause];
+      var isTrue = cause === c.true_root_cause;
+      var row = el("div", "bar-row");
+      row.appendChild(el("div", "lbl" + (isTrue ? " is-true" : ""), cause));
+      var tr = el("div", "bar-track");
+      var fill = el("div", "bar-fill" + (isTrue ? " is-true" : ""));
+      fill.style.width = (v * 100) + "%";
+      tr.appendChild(fill);
+      row.appendChild(tr);
+      row.appendChild(el("div", "pctv", pct(v)));
+      pcol.appendChild(row);
+    });
+    if (c.blocked.length) {
+      pcol.appendChild(el("span", "eyebrow", "Blocked by the gate"));
+      var bl = el("ul", "blocklist");
+      bl.style.marginTop = "7px";
+      c.blocked.forEach(function (b) { bl.appendChild(el("li", null, b)); });
+      pcol.appendChild(bl);
+    }
+    if (c.gate_notes.length) {
+      var nl = el("ul", "notelist");
+      c.gate_notes.forEach(function (n) { nl.appendChild(el("li", null, n)); });
+      pcol.appendChild(nl);
+    }
+    cols.appendChild(pcol);
+
+    var acol = el("div");
+    acol.appendChild(el("span", "eyebrow", "What the agent did, and what it ranked below"));
+    var ag = c.arms.agent;
+    if (!ag.touches.length) {
+      acol.appendChild(el("p", "sec-note prose",
+        "No action taken. Every candidate priced below the option value of waiting."));
+    } else {
+      acol.appendChild(el("p", "sec-note prose",
+        "Expected value is marginalised across every plausible cause, net of cost."));
+    }
+    ag.touches.forEach(function (t) {
+      var box = el("div", "touch");
+      var th = el("div", "touch-head");
+      th.appendChild(el("span", "day-tag", "day " + t.day));
+      th.appendChild(el("span", "touch-action", t.action));
+      th.appendChild(el("span", "touch-ev", "EV " + money2(t.ev)));
+      box.appendChild(th);
+      var others = t.candidates.filter(function (x) { return x.action !== t.action; });
+      if (others.length) {
+        var ul = el("ul", "cands");
+        others.slice(0, 4).forEach(function (x) {
+          var isWait = x.action === "no_action";
+          var li = el("li", isWait ? "is-wait" : "");
+          var nameCell = el("span");
+          if (isWait) {
+            var em = el("em", null, "keep waiting");
+            nameCell.appendChild(em);
+          } else {
+            nameCell.textContent = x.action;
+          }
+          li.appendChild(nameCell);
+          li.appendChild(el("span", null, money2(x.expected_value)));
+          ul.appendChild(li);
+        });
+        box.appendChild(ul);
+      }
+      acol.appendChild(box);
+    });
+    cols.appendChild(acol);
+    detail.appendChild(cols);
+  }
+
+  D.cases.forEach(function (c, i) {
+    var b = el("button");
+    b.type = "button";
+    b.appendChild(el("span", "rail-id", c.event_id));
+    b.appendChild(document.createTextNode(c.label));
+    b.addEventListener("click", function () {
+      Array.prototype.forEach.call(rail.children, function (x) {
+        x.setAttribute("aria-current", "false");
+      });
+      b.setAttribute("aria-current", "true");
+      renderCase(c);
+    });
+    b.setAttribute("aria-current", i === 0 ? "true" : "false");
+    rail.appendChild(b);
+  });
+  renderCase(D.cases[0]);
+})();
+</script>

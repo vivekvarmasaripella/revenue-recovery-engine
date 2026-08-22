@@ -205,6 +205,7 @@ td.warn-col  { color: var(--warn); }
 .key { width: 9px; height: 9px; border-radius: 1px; flex-shrink: 0; }
 .key.touch  { background: var(--ink-soft); }
 .key.win    { background: var(--accent); border-radius: 50%; }
+.key.selfk  { background: var(--cure); border-radius: 50%; }
 .key.curek  { background: var(--cure); width: 2px; height: 12px; border-radius: 0; }
 
 .lane { display: grid; grid-template-columns: 74px 1fr 108px; gap: 12px;
@@ -235,7 +236,12 @@ td.warn-col  { color: var(--warn); }
 .mark.recovery {
   width: 13px; height: 13px; border-radius: 50%; border-width: 2px;
 }
-.lane.is-control .mark.recovery { background: var(--cure); }
+/* Colour by ATTRIBUTION, not by lane: a recovery the customer would have
+   made anyway is violet in every arm, so no lane can appear to have earned
+   a payment it merely happened to be present for. */
+.mark.recovery.by-self-cure { background: var(--cure); }
+.lane .mark.recovery.by-action { background: var(--accent); }
+.lane.is-baseline .mark.recovery.by-action { background: var(--warn); }
 .lane-out { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
             text-align: right; color: var(--muted); }
 .lane-out b { font-weight: 500; color: var(--ink-soft); }
@@ -385,7 +391,7 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     <div class="sec-head"><h2>Case inspector</h2></div>
     <p class="sec-note prose">
       Eight cases, each showing a different behaviour. The dashed violet line is the day the
-      customer would have paid regardless — the counterfactual every arm is racing, and the
+      customer would have paid regardless &mdash; the counterfactual every arm is racing, and the
       one thing the policy is never allowed to see.
     </p>
     <div class="panel inspector">
@@ -398,13 +404,13 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     <div class="sec-head"><h2>What the money bought</h2></div>
     <p class="sec-note prose">
       Every rupee spent lands in exactly one bucket. This replaced a contact-based
-      false-positive rate that contradicted its own flagship case — it ignored retries, and
+      false-positive rate that contradicted its own flagship case &mdash; it ignored retries, and
       its denominator flattered whichever arm happened to contact late.
     </p>
     <div class="panel" style="padding:20px 22px 18px">
       <div id="spend"></div>
       <div class="spend-keys">
-        <span><i class="key" style="background:var(--accent)"></i> Productive — bought money that was not coming</span>
+        <span><i class="key" style="background:var(--accent)"></i> Productive &mdash; bought money that was not coming</span>
         <span><i class="key" style="background:var(--cure)"></i> Wasted on customers who paid anyway</span>
         <span><i class="key" style="background:var(--warn);opacity:.55"></i> Bought nothing</span>
       </div>
@@ -415,7 +421,7 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     <div class="sec-head"><h2>When the agent chooses to act</h2></div>
     <p class="sec-note prose">
       Nothing tells the engine to wait. Timing falls out of the arithmetic: a dead card
-      never self-cures, so acting on day zero costs nothing in foregone savings — while an
+      never self-cures, so acting on day zero costs nothing in foregone savings &mdash; while an
       insufficient-funds balance has a payday spike ahead of it worth waiting through.
     </p>
     <div class="timing" id="timing"></div>
@@ -1739,8 +1745,8 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
 
   var inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
   var inr2 = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  function money(v) { return "₹" + inr.format(Math.round(v)); }
-  function money2(v) { return "₹" + inr2.format(v); }
+  function money(v) { return "\u20B9" + inr.format(Math.round(v)); }
+  function money2(v) { return "\u20B9" + inr2.format(v); }
   function pct(v) { return (v * 100).toFixed(1) + "%"; }
   function num(v) { return inr.format(Math.round(v)); }
   function dec(v) { return v.toFixed(2); }
@@ -1759,7 +1765,7 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
   var agent = D.summary.agent, base = D.summary.baseline, ctrl = D.summary.control;
   document.getElementById("headline-figure").textContent = money(agent.net_incremental);
   document.getElementById("headline-sub").textContent =
-    "baseline " + money(base.net_incremental) + " · " + num(D.meta.n) + " events";
+    "baseline " + money(base.net_incremental) + " \u00B7 " + num(D.meta.n) + " events";
 
   /* ---------------------------------------------------- arms ledger --- */
   var ROWS = [
@@ -1804,7 +1810,7 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     tbody.appendChild(tr);
   });
   var totalRow = el("tr", "rule total");
-  totalRow.appendChild(el("td", null, "Net incremental (incremental − cost)"));
+  totalRow.appendChild(el("td", null, "Net incremental (incremental \u2212 cost)"));
   [["", ctrl], ["warn-col", base], ["agent-col", agent]].forEach(function (a) {
     totalRow.appendChild(el("td", "v " + a[0], money2(a[1].net_incremental)));
   });
@@ -1816,7 +1822,7 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     var s = D.summary[arm];
     var total = s.productive_spend + s.wasted_spend_self_cure + s.wasted_spend_no_recovery;
     var row = el("div", "spend-row");
-    var name = el("span", "lane-name", arm + " — " + money2(total) + " spent");
+    var name = el("span", "lane-name", arm + " \u2014 " + money2(total) + " spent");
     name.style.color = arm === "agent" ? "var(--accent)" : "var(--warn)";
     row.appendChild(name);
     var bar = el("div", "spend-bar");
@@ -1833,8 +1839,8 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     caption.style.textAlign = "left";
     caption.style.marginTop = "6px";
     caption.textContent = "productive " + money2(s.productive_spend)
-      + "  ·  self-curers " + money2(s.wasted_spend_self_cure)
-      + "  ·  nothing " + money2(s.wasted_spend_no_recovery);
+      + "  \u00B7  self-curers " + money2(s.wasted_spend_self_cure)
+      + "  \u00B7  nothing " + money2(s.wasted_spend_no_recovery);
     row.appendChild(caption);
     spend.appendChild(row);
   });
@@ -1846,7 +1852,7 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     var card = el("div", "panel tcard");
     card.appendChild(el("h4", null, cause));
     card.appendChild(el("div", "tmeta",
-      num(t.n) + " cases · " + pct(t.cure_total) + " self-cure unprompted"));
+      num(t.n) + " cases \u00B7 " + pct(t.cure_total) + " self-cure unprompted"));
     var days = ["0", "3", "6", "9", "12", "none"];
     var max = Math.max.apply(null, days.map(function (d) { return t.hist[d] || 0; })) || 1;
     var bars = el("div", "tbars");
@@ -1857,7 +1863,7 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
       fill.style.height = Math.max(2, (v / max) * 52) + "px";
       fill.title = v + " cases";
       b.appendChild(fill);
-      b.appendChild(el("div", "tlab", d === "none" ? "—" : "d" + d));
+      b.appendChild(el("div", "tlab", d === "none" ? "\u2014" : "d" + d));
       bars.appendChild(b);
     });
     card.appendChild(bars);
@@ -1875,7 +1881,7 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     var head = el("div", "detail-head");
     var left = el("div");
     left.appendChild(el("h3", null, c.label));
-    var idline = el("span", "eyebrow", c.event_id + " · code " + c.observed_code);
+    var idline = el("span", "eyebrow", c.event_id + " \u00B7 code " + c.observed_code);
     left.appendChild(idline);
     head.appendChild(left);
     head.appendChild(el("div", "detail-amount num", money2(c.amount)));
@@ -1891,7 +1897,7 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
       facts.appendChild(f);
     }
     fact("True cause (hidden)", c.true_root_cause);
-    fact("Diagnosis confidence", pct(c.confidence) + (c.diagnosis_correct ? " ✓" : " ✗"));
+    fact("Diagnosis confidence", pct(c.confidence) + (c.diagnosis_correct ? " \u2713" : " \u2717"));
     fact("Would self-cure", c.would_self_cure ? "yes, day " + c.cure_day : "no",
          c.would_self_cure ? "cure" : "");
     if (c.human_review) fact("Routed to", "human review");
@@ -1900,7 +1906,8 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     /* race track */
     var block = el("div", "track-block");
     var legend = el("div", "track-legend");
-    [["touch", "action taken"], ["win", "payment received"], ["curek", "day they would have paid anyway"]]
+    [["touch", "action taken"], ["win", "recovered by our action"],
+     ["selfk", "paid on their own"], ["curek", "day they would have paid anyway"]]
       .forEach(function (k) {
         var s = el("span");
         s.appendChild(el("i", "key " + k[0]));
@@ -1924,11 +1931,12 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
       a.touches.forEach(function (t) {
         var m = el("div", "mark");
         m.style.left = pos(t.day) + "%";
-        m.title = "day " + t.day + " — " + t.action + " (cost " + money2(t.cost) + ")";
+        m.title = "day " + t.day + " \u2014 " + t.action + " (cost " + money2(t.cost) + ")";
         track.appendChild(m);
       });
       if (a.recovered && a.recovery_day !== null) {
-        var w = el("div", "mark recovery");
+        var attribution = a.attributed_to === "self_cure" ? "by-self-cure" : "by-action";
+        var w = el("div", "mark recovery " + attribution);
         w.style.left = pos(a.recovery_day) + "%";
         w.title = "paid on day " + a.recovery_day + " (" + a.attributed_to + ")";
         track.appendChild(w);

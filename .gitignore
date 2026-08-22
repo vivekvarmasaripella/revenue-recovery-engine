@@ -4,3 +4,7 @@ __pycache__/
 ledger_output/
 venv/
 .venv/
+
+# local verification artifacts
+.playwright-mcp/
+dash-*.png

@@ -4,7 +4,14 @@ import unittest
 
 from src import config
 from src.adapters.persistence.memory_store import InMemoryLedgerStore
+from src.adapters.simulation.channel import SimulatedMessageChannel
+from src.adapters.simulation.gateway import SimulatedPaymentGateway
+from src.adapters.simulation.work_queue import SimulatedWorkQueue
 from src.adapters.simulation.world import SimulatedWorld
+from src.engine.diagnoser import diagnose
+from src.engine.executor import Executor
+from src.engine.orchestrator import RecoveryOrchestrator
+from src.engine.policies import AgentPolicy
 from src.generator import generate_events
 from src.metrics import summarize
 from src.runner import run_batch
@@ -64,6 +71,60 @@ class CureHazardTests(unittest.TestCase):
         self.assertTrue(offsets, "card_update_prompt should sometimes work")
         self.assertLessEqual(max(offsets), len(config.RESPONSE_DECAY) - 1)
         self.assertGreater(len(offsets), 1, "resolution must spread over a window")
+
+
+class ConcessionApprovalHaltTests(unittest.TestCase):
+    """The blocked concession, driven through the real orchestrator and the real
+    adapters -- the level at which the original defect was visible and the
+    policy-level test was not enough to catch it."""
+
+    def _run(self, amount):
+        world = SimulatedWorld(seed=4)
+        gateway = SimulatedPaymentGateway(world)
+        queue = SimulatedWorkQueue(world)
+        executor = Executor(gateway, SimulatedMessageChannel(world), queue,
+                            InMemoryLedgerStore(), silent_logger())
+        orchestrator = RecoveryOrchestrator(gateway, executor, silent_logger())
+
+        event = make_event(true_cause="insufficient_funds", amount=amount,
+                           event_id="evt_ceiling", local_hour=12)
+        ref = "evt_ceiling:agent"
+        world.open_case(ref, event)
+        record = orchestrator.run_case(event=event, diagnosis=diagnose(event),
+                                       policy=AgentPolicy(), arm="agent", case_ref=ref)
+        return record, queue
+
+    def test_an_above_ceiling_case_raises_one_task_and_stops(self):
+        record, queue = self._run(config.CONCESSION_CEILING + 1000)
+
+        self.assertEqual(record["stop_reason"], "awaiting_human_approval")
+        self.assertEqual([t["action"] for t in record["touches"]],
+                         ["concession_approval"])
+        self.assertTrue(record["human_review"])
+        self.assertEqual(record["actor"], "human")
+
+        self.assertEqual(len(queue.items), 1)
+        self.assertEqual(queue.items[0].action, "concession_approval")
+        self.assertEqual(queue.items[0].priority, "high")
+
+    def test_no_automated_touches_follow_the_blocked_concession(self):
+        """The defect this replaces: five automated touches on a case the ledger
+        recorded as awaiting human review."""
+        record, _ = self._run(config.CONCESSION_CEILING + 1000)
+        automated = [t for t in record["touches"]
+                     if t["action"] not in config.INTERNAL_ACTIONS]
+        self.assertEqual(automated, [])
+        self.assertEqual(record["n_contacts"], 0)
+        self.assertEqual(record["n_retries"], 0)
+
+    def test_the_approval_is_billed_once_at_the_human_rate(self):
+        record, _ = self._run(config.CONCESSION_CEILING + 1000)
+        self.assertAlmostEqual(record["cost_incurred"], config.ESCALATION_COST, places=2)
+
+    def test_a_case_under_the_ceiling_is_unaffected(self):
+        record, queue = self._run(2000.0)
+        self.assertNotEqual(record["stop_reason"], "awaiting_human_approval")
+        self.assertEqual(queue.items, [])
 
 
 class BatchTemporalTests(unittest.TestCase):

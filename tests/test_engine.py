@@ -94,6 +94,65 @@ class MarginalisedRankerTests(unittest.TestCase):
         self.assertEqual(best.action, "no_action")
 
 
+class OptionValueOfWaitingTests(unittest.TestCase):
+    """Direct coverage for the timing mechanism the whole project leads with.
+
+    A 300-rupee insufficient_funds balance has the day-5 payday spike still
+    ahead of it, so on day 0 the right to act LATER is worth more than acting
+    now. By day 9 the spike has passed, whoever is still unpaid is a genuine
+    non-payer, and acting overtakes waiting. Nothing in the code says so --
+    it falls out of the survival term against the delay cost.
+
+    The amount matters: at 600 the day-0 margin is 0.0004 and any config tweak
+    flips it, so this pins a case with real headroom.
+    """
+
+    AMOUNT = 300.0
+
+    def setUp(self):
+        self.event = make_event(true_cause="insufficient_funds",
+                                amount=self.AMOUNT, local_hour=12)
+        self.posterior = posterior_over_causes("insufficient_funds")
+        self.actions = candidates_mod.generate_candidates(
+            self.event, diagnose(self.event))
+        self.actionable = [a for a in self.actions
+                           if a not in ("no_action", "write_off")]
+
+    def _wait_value(self, day):
+        return ranker.option_value_of_waiting(
+            self.event, self.posterior, self.actionable, LiveState(), day)
+
+    def _rank(self, day):
+        return ranker.rank(self.event, self.posterior, self.actions,
+                           LiveState(), day)
+
+    def test_waiting_is_priced_above_zero_while_the_horizon_has_room(self):
+        self.assertGreater(self._wait_value(0), 0.0)
+
+    def test_waiting_beats_acting_before_the_payday_spike(self):
+        best, priced = self._rank(0)
+        self.assertEqual(best.action, "no_action")
+        # Not a coin-flip margin -- waiting wins on its own arithmetic.
+        self.assertGreater(priced[0].expected_value - priced[1].expected_value, 0.5)
+
+    def test_acting_beats_waiting_once_the_spike_has_passed(self):
+        best, priced = self._rank(9)
+        self.assertEqual(best.action, "retry_scheduled")
+        wait = next(c for c in priced if c.action == "no_action")
+        self.assertGreater(best.expected_value, wait.expected_value)
+
+    def test_the_option_to_wait_is_worthless_with_no_decision_day_left(self):
+        """Day 12 is the last decision point, so there is nothing left to defer
+        to -- the option must collapse rather than deferring past the horizon."""
+        self.assertEqual(self._wait_value(12), 0.0)
+
+    def test_no_action_carries_the_wait_value_not_a_hardcoded_zero(self):
+        _, priced = self._rank(0)
+        no_action = next(c for c in priced if c.action == "no_action")
+        self.assertAlmostEqual(no_action.expected_value, self._wait_value(0), places=9)
+        self.assertIn("__option_value_of_waiting__", no_action.per_cause)
+
+
 class ConstraintGateTests(unittest.TestCase):
     def setUp(self):
         self.live = LiveState()
@@ -144,7 +203,7 @@ class ConstraintGateTests(unittest.TestCase):
             event, self.live, ["card_update_prompt", "no_action"], day=0, time_shift=False)
         self.assertNotIn("card_update_prompt", gate.survivors)
 
-    def test_concession_above_ceiling_raises_an_approval_task(self):
+    def test_concession_above_ceiling_flags_for_approval(self):
         event = make_event(true_cause="insufficient_funds",
                            amount=config.CONCESSION_CEILING + 1, local_hour=12)
         gate = constraints.apply_constraints(
@@ -177,6 +236,27 @@ class SecondGateTests(unittest.TestCase):
         self.assertEqual(decision.action, "human_escalation")
         self.assertTrue(decision.human_review)
         self.assertEqual(decision.actor, "human")
+
+    def test_blocked_concession_raises_an_approval_task_and_halts(self):
+        """Regression: the gate blocked the offer and set a flag, but no task was
+        ever created and the ranker's next-best action was dispatched instead --
+        so a case recorded as `human_review` ran on fully automated."""
+        event = make_event(true_cause="insufficient_funds",
+                           amount=config.CONCESSION_CEILING + 1, local_hour=12)
+        decision = AgentPolicy().decide(event, diagnose(event), LiveState(), day=0)
+        self.assertEqual(decision.action, "concession_approval")
+        self.assertEqual(decision.actor, "human")
+        self.assertTrue(decision.human_review)
+        self.assertEqual(decision.priority, "high")
+        self.assertIn("concession", decision.reason)
+        self.assertIn("concession_approval", config.INTERNAL_ACTIONS)
+
+    def test_a_concession_below_the_ceiling_stays_automated(self):
+        event = make_event(true_cause="insufficient_funds",
+                           amount=config.CONCESSION_CEILING - 1, local_hour=12)
+        decision = AgentPolicy().decide(event, diagnose(event), LiveState(), day=0)
+        self.assertNotEqual(decision.action, "concession_approval")
+        self.assertFalse(decision.human_review)
 
     def test_same_ambiguity_on_a_small_case_stays_automated(self):
         event = make_event(observed_code="generic_decline", true_cause="velocity_block",

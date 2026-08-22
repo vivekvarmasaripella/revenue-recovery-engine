@@ -191,7 +191,11 @@ CONTACT_ACTIONS = {
 }
 RETRY_ACTIONS = {"retry_now", "retry_scheduled"}
 CONCESSION_ACTIONS = {"installment_offer", "discount_offer"}
-INTERNAL_ACTIONS = {"human_escalation"}
+# Tasks that reach a colleague, not the customer. `concession_approval` is
+# raised when an offer exceeds the ceiling: the gate blocks the offer and the
+# case stops for a person to look at, rather than the ranker quietly
+# substituting the next-best automated action and carrying on.
+INTERNAL_ACTIONS = {"human_escalation", "concession_approval"}
 
 # Anything that actually reaches the customer, and therefore consumes their
 # contact budget and respects quiet hours. A concession offer is delivered as

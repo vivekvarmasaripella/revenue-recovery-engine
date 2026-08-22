@@ -103,13 +103,26 @@ class AgentPolicy:
                 reason=f"ambiguous diagnosis on {event.currency} {event.amount:,.2f}",
             )
 
+        # A concession above the ceiling is not a licence to substitute the
+        # next-best automated action and carry on -- that is the behaviour this
+        # branch exists to stop. Raise a real approval task and hand the case
+        # over, exactly as a dispute does.
+        if gate.force_human_approval:
+            return PolicyDecision(
+                action="concession_approval", expected_value=0.0,
+                blocked=gate.blocked, notes=gate.notes, actor="human",
+                human_review=True, send_hour=gate.send_hour, priority="high",
+                rationale=(f"concession above the {config.CONCESSION_CEILING:,.0f} "
+                           f"ceiling: halted automated activity, approval task raised"),
+                reason=(f"concession approval needed on {event.currency} "
+                        f"{event.amount:,.2f} (ceiling {config.CONCESSION_CEILING:,.2f})"),
+            )
+
         best, priced = ranker.rank(event, diagnosis.posterior, gate.survivors, live, day)
 
-        actor = "human" if (gate.force_human_approval or best.action == "human_escalation") else "agent"
+        actor = "human" if best.action == "human_escalation" else "agent"
         rationale = (f"argmax expected net value over {len(priced)} candidates, "
                      f"marginalised across {len(diagnosis.posterior)} candidate causes")
-        if gate.force_human_approval:
-            rationale += "; concession above ceiling blocked, approval task raised instead"
 
         return PolicyDecision(
             action=best.action,
@@ -118,7 +131,7 @@ class AgentPolicy:
                          "expected_value": round(c.expected_value, 2),
                          "per_cause": c.per_cause} for c in priced],
             blocked=gate.blocked, notes=gate.notes, actor=actor,
-            human_review=gate.force_human_approval or best.action == "human_escalation",
+            human_review=best.action == "human_escalation",
             send_hour=gate.send_hour, rationale=rationale,
             reason="policy selected human escalation",
         )

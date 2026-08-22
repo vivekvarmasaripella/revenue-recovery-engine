@@ -117,9 +117,17 @@ Hard, deterministic, runs **before** pricing. Caps are checked against
 `LiveState`, which accumulates as the agent acts — so "max 4 contacts / 14
 days" binds against this run's own touches, not a snapshot frozen at ingest.
 
-Opt-out · quiet hours · contact cap · retry + network caps · concession
-ceiling (→ approval task) · **dispute filed → all automated activity halted,
-straight to mandatory human review**.
+Opt-out · quiet hours · contact cap · retry + network caps · **concession
+ceiling → approval task raised on the work queue and the case halts** ·
+**dispute filed → all automated activity halted, straight to mandatory human
+review**.
+
+Both human-routing paths create a real work item and stop the case. An earlier
+version set a `human_review` flag for the concession ceiling, wrote a rationale
+saying an approval task had been raised, and then dispatched the ranker's
+next-best action anyway — so a case the ledger recorded as awaiting review ran
+on fully automated. `tests/test_temporal.py::ConcessionApprovalHaltTests`
+asserts the work item exists, not just the flag.
 
 Quiet hours is where the arms diverge instructively: the agent *time-shifts*
 into a legal send hour, while the fixed-slot baseline fires anyway and the
@@ -133,6 +141,15 @@ retry; a crash between dispatch and claim would double-charge a customer — the
 cheaper failure is the one we choose. Ports are independently required to be
 idempotent on the same key, so the layers cover each other. `--resume`
 replays the key file on startup, so a batch killed mid-run re-executes nothing.
+
+**What `--resume` does not do.** It restores the claimed-key set, not the case.
+`LiveState` advances only on a fresh execution, so a resumed case rebuilds its
+contact and retry counters from zero, and its ledger record reports
+`n_touches = 0` and `cost = 0` for work the first run really performed. The
+safety property holds — nothing is dispatched twice — but a report produced
+from a resumed batch understates effort and spend, and should not be compared
+against a clean run. Restoring the rest needs the per-touch detail read back out
+of the ledger, which nothing currently does (see below).
 
 ### Config validation
 
@@ -149,14 +166,14 @@ number. That is the failure mode being prevented.
 metric                                   control      baseline         agent
 gross recovered                       416,682.95    572,836.11  1,124,751.51
   of which incremental                      0.00    156,153.16    708,068.56
-cost incurred                               0.00     51,916.60     40,937.30
+cost incurred                               0.00     51,916.60     41,026.80
 contacts per recovery                       0.00          4.09          1.43
 wasted: spent on self-curers                0.00      7,175.40      4,684.41
 compliance violations                          0          1263             0
-constraint-gate blocks                         0             0          2312
+constraint-gate blocks                         0             0          2308
 diagnosis accuracy                         82.4%         82.4%         82.4%
 ------------------------------------------------------------------------------
-NET INCREMENTAL                             0.00    104,236.56    667,131.26
+NET INCREMENTAL                             0.00    104,236.56    667,041.76
 ```
 
 ### Read this honestly
@@ -186,6 +203,10 @@ reads meaning into the timing histograms.
 - **B2B / promise-to-pay state machine** — Phase 6 of the original plan.
 - **Policy-vs-policy replay CLI** — the determinism it needs already exists
   and is tested; the comparison tooling is not written.
+- **A ledger reader** — `decision_ledger.jsonl` is written and never read back.
+  "Replayable" here means deterministic re-execution from the seed, which is
+  real and tested; reconstructing a run from its ledger is not built. Only the
+  keys file is re-read, on `--resume`.
 
 ## Dashboard
 

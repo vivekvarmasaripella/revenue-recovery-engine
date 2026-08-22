@@ -28,6 +28,7 @@ REVERSAL_PATHS = {
     "installment_offer": "cancel_installment_plan",
     "discount_offer": "revoke_discount_code",
     "human_escalation": "close_review_task",
+    "concession_approval": "close_approval_task",
 }
 
 
@@ -104,7 +105,9 @@ class Executor:
                 requested_day=day, correlation_id=correlation_id,
             ))
 
-        if action == "human_escalation":
+        # Both internal actions are tasks for a colleague, not customer contact,
+        # so they leave through the work queue rather than the channel.
+        if action in config.INTERNAL_ACTIONS:
             return self._work_queue.enqueue(WorkItemRequest(
                 idempotency_key=key, case_ref=case_ref,
                 customer_ref=event.customer_id, action=action,

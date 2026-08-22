@@ -12,6 +12,7 @@ from src.adapters.persistence.jsonl_store import JsonlLedgerStore
 from src.adapters.persistence.memory_store import InMemoryLedgerStore
 from src.adapters.simulation.channel import SimulatedMessageChannel
 from src.adapters.simulation.gateway import SimulatedPaymentGateway
+from src.adapters.simulation import work_queue as work_queue_mod
 from src.adapters.simulation.work_queue import SimulatedWorkQueue
 from src.adapters.simulation.world import SimulatedWorld
 from src.engine.executor import Executor, derive_idempotency_key
@@ -131,6 +132,75 @@ class IdempotencyTests(unittest.TestCase):
 
         self.assertTrue(self.ledger.has_idempotency_key(key),
                         "key must be durable before dispatch, so replay cannot re-charge")
+
+
+class WorkQueueDispatchTests(unittest.TestCase):
+    """Regression: nothing asserted a work item was ever CREATED.
+
+    The concession-ceiling path set `human_review=True` and wrote a rationale
+    saying an approval task had been raised, while `_dispatch` only ever
+    enqueued for `human_escalation` -- so the ticket did not exist and the case
+    carried on automated. These tests pin the side effect, not the flag.
+    """
+
+    def setUp(self):
+        self.world = SimulatedWorld(seed=2)
+        self.queue = SimulatedWorkQueue(self.world)
+        self.executor = Executor(
+            SimulatedPaymentGateway(self.world), SimulatedMessageChannel(self.world),
+            self.queue, InMemoryLedgerStore(), silent_logger(),
+        )
+        self.event = make_event(true_cause="insufficient_funds", amount=9000.0)
+        self.world.open_case("evt_test:agent", self.event)
+
+    def _execute(self, action, reason="", priority="normal"):
+        return self.executor.execute(
+            event=self.event, case_ref="evt_test:agent", action=action, day=0,
+            attempt_n=0, cost=config.ESCALATION_COST,
+            correlation_id="evt_test:agent", send_hour=10,
+            reason=reason, priority=priority,
+        )
+
+    def test_escalation_creates_a_work_item(self):
+        execution = self._execute("human_escalation", reason="dispute filed",
+                                  priority="high")
+        self.assertEqual(execution.status, "executed")
+        self.assertEqual(len(self.queue.items), 1)
+        item = self.queue.items[0]
+        self.assertEqual(item.action, "human_escalation")
+        self.assertEqual(item.priority, "high")
+        self.assertEqual(item.reason, "dispute filed")
+        self.assertEqual(item.idempotency_key, execution.idempotency_key)
+
+    def test_concession_approval_creates_a_work_item(self):
+        execution = self._execute("concession_approval",
+                                  reason="concession approval needed on INR 9,000.00",
+                                  priority="high")
+        self.assertEqual(execution.status, "executed")
+        self.assertEqual(len(self.queue.items), 1)
+        item = self.queue.items[0]
+        self.assertEqual(item.action, "concession_approval")
+        self.assertEqual(item.priority, "high")
+        self.assertTrue(item.reason, "a ticket without a reason is unactionable")
+
+    def test_an_approval_task_claims_no_recovery_uplift(self):
+        """Approval is governance, not recovery: raising the ticket must not
+        move the settlement day, or the ranker would be rewarded for escalating.
+
+        Compared before and after rather than asserted as None, because this
+        customer may self-cure on their own -- which is not ours to claim.
+        """
+        before = self.world.settlement_day("evt_test:agent", config.HORIZON_DAYS)
+        self._execute("concession_approval", reason="ceiling")
+        after = self.world.settlement_day("evt_test:agent", config.HORIZON_DAYS)
+        self.assertEqual(before, after)
+        self.assertNotIn("concession_approval", work_queue_mod.RECOVERY_ACTIONS)
+
+    def test_a_replayed_work_item_is_not_raised_twice(self):
+        self._execute("human_escalation", reason="dispute filed")
+        second = self._execute("human_escalation", reason="dispute filed")
+        self.assertEqual(second.status, "skipped_duplicate")
+        self.assertEqual(len(self.queue.items), 1)
 
 
 class CrashReplayTests(unittest.TestCase):

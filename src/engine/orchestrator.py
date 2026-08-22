@@ -1,6 +1,13 @@
 from .. import config
 from ..models import LiveState
 
+# Why the automated policy stepped back. Kept distinct so the ledger can tell a
+# recovery escalation from a governance approval that never claimed any uplift.
+STOP_REASONS = {
+    "human_escalation": "escalated_to_human",
+    "concession_approval": "awaiting_human_approval",
+}
+
 
 class RecoveryOrchestrator:
     """Drives one case across the horizon.
@@ -94,7 +101,7 @@ class RecoveryOrchestrator:
                     # case and billing the agent's time over and over -- on a
                     # disputed balance that meant spending more than the debt.
                     if decision.action in config.INTERNAL_ACTIONS:
-                        stop_reason = "escalated_to_human"
+                        stop_reason = STOP_REASONS[decision.action]
                         log.info("case.stopped", day=day, reason=stop_reason)
                         break
 

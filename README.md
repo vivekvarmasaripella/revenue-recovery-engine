@@ -27,6 +27,8 @@ Python 3.9+, standard library only.
 | `--resume` | append to an existing ledger, skipping already-executed actions |
 | `--ledger-out` / `--log-out` | output paths |
 | `--no-log` | disable structured logging |
+| `--model-error` | sigma of symmetric belief-vs-truth scatter (default 0 = oracle) |
+| `--model-bias` | scales true intervention effectiveness; 0.7 = they really work 30% less well than believed |
 
 ## Why "incremental", not "gross"
 
@@ -189,6 +191,58 @@ every timing decision the engine makes, and it is set to a plausible figure
 rather than a measured one. Raise it and the engine acts sooner everywhere;
 lower it and it waits. That single constant deserves scrutiny before anyone
 reads meaning into the timing histograms.
+
+## Is the number real?
+
+Two separate objections. Only one is answered by re-running.
+
+### Is seed 42 a lucky sample?
+
+Twenty independent batches, arms plotted separately, because a ratio hides
+which side moved:
+
+| arm | median net incremental | spread (CV) |
+|---|---|---|
+| agent | Rs 6,25,161 | **5.8%** |
+| baseline | Rs 98,175 | **12.3%** |
+
+The agent/baseline ratio ranges 4.97x-8.04x, which looks alarmingly wide until
+the arms are separated: the baseline swings **2.1x wider** than the agent. The
+ratio band is denominator noise, not agent instability. The agent beats the
+baseline on all twenty seeds.
+
+### Does the agent win because its beliefs are correct by construction?
+
+This is the one that invalidates rather than qualifies, and until recently the
+answer was yes. The simulated world resolved outcomes by reading the very same
+`ACTION_UPLIFT` and `CURE_HAZARD` the ranker prices with, so the agent did not
+estimate the outcome model -- it *had* it, exactly, for free. Every figure was
+an upper bound available only to an oracle.
+
+The world now takes its own parameters (`config.build_world_parameters`),
+perturbed away from what the engine believes. Median agent net incremental
+across the same twenty seeds:
+
+| world vs belief | agent median | vs oracle |
+|---|---|---|
+| beliefs exact (oracle) | Rs 6,25,161 | — |
+| symmetric scatter, sigma 0.25 | Rs 6,19,332 | -1% |
+| **interventions really 30% weaker** | Rs 4,74,521 | **-24%** |
+| **interventions really 50% weaker** | Rs 3,31,967 | **-47%** |
+
+Symmetric scatter barely registers, and that is not robustness -- it is a
+weak test. Scatter mostly preserves the *order* of actions, and a ranker only
+needs the order; cells that jitter up help as much as cells that jitter down.
+**Systematic optimism is the real exposure**, and it costs up to half the
+headline. A team setting these constants from published benchmarks does not
+make symmetric errors; it makes optimistic ones, which is exactly how the
+constants here were set.
+
+Two things survive that: the agent still beats the baseline in every scenario,
+and it beats it by *more* under optimism (6.4x to 13.6x), because when
+interventions are weaker than believed, being selective about which ones to
+buy matters more, not less. Reproduce with
+`--model-error 0.25 --model-bias 0.5`.
 
 ## What is deliberately not built
 

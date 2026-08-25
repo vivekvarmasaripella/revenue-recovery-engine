@@ -326,6 +326,30 @@ td.warn-col  { color: var(--warn); }
 .tbar.none .fill { background: var(--neutral); opacity: .45; }
 .tbar .tlab { font-size: 9.5px; color: var(--muted); font-family: "IBM Plex Mono", monospace; }
 
+
+/* --------------------------------------------------------- robustness --- */
+.rb-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 26px; }
+@media (max-width: 900px) { .rb-grid { grid-template-columns: 1fr; } }
+.rb-panel { padding: 18px 20px 16px; }
+.rb-panel h4 { margin: 0 0 3px; font-size: 14px; font-weight: 600; }
+.rb-panel .rb-sub { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+.rb-chart { width: 100%; height: auto; display: block; overflow: visible; }
+.rb-keys { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 11.5px; }
+.rb-keys span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.rb-stats { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 14px;
+            padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.rb-stat .eyebrow { display: block; margin-bottom: 2px; }
+.rb-stat .v { font-family: "IBM Plex Mono", monospace; font-size: 13px; }
+.sc-row { display: grid; grid-template-columns: 116px 1fr 92px;
+          gap: 10px; align-items: center; margin-bottom: 9px; font-size: 12px; }
+.sc-row .sc-lbl { color: var(--ink-soft); }
+.sc-row .sc-lbl.is-real { color: var(--warn); font-weight: 600; }
+.sc-track { height: 16px; background: var(--sunken); border-radius: 1px; position: relative; }
+.sc-fill { height: 100%; background: var(--accent); border-radius: 1px; }
+.sc-fill.is-degraded { background: var(--warn); }
+.sc-row .sc-v { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
+                text-align: right; color: var(--muted); }
+
 footer {
   border-top: 1px solid var(--line); margin-top: 8px; padding-top: 20px;
   font-size: 12.5px; color: var(--muted); max-width: 76ch;
@@ -387,6 +411,40 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     </div>
   </section>
 
+
+  <section id="robustness-section" hidden>
+    <div class="sec-head"><h2>Is the number real?</h2></div>
+    <p class="sec-note prose">
+      Two different objections, and only one of them is survivable by re-running.
+      A seed sweep answers "is this a lucky sample". It says nothing about whether
+      the agent wins because its beliefs happen to be correct by construction.
+    </p>
+    <div class="rb-grid">
+      <div class="panel rb-panel">
+        <h4>Every arm, every seed</h4>
+        <div class="rb-sub" id="rb-seed-sub"></div>
+        <svg class="rb-chart" id="rb-seed-chart" viewBox="0 0 640 250"
+             role="img" aria-label="Net incremental recovery per seed, by arm"></svg>
+        <div class="rb-keys">
+          <span><i class="key" style="background:var(--accent)"></i> agent</span>
+          <span><i class="key" style="background:var(--warn)"></i> baseline</span>
+          <span><i class="key" style="background:var(--neutral)"></i> control (zero by definition)</span>
+        </div>
+        <div class="rb-stats" id="rb-seed-stats"></div>
+      </div>
+
+      <div class="panel rb-panel">
+        <h4>When the engine's beliefs are wrong</h4>
+        <div class="rb-sub">
+          Median agent net incremental across the same 20 seeds, as the world is
+          moved away from what the ranker believes.
+        </div>
+        <div id="rb-scenarios"></div>
+        <p class="sec-note prose" id="rb-scenario-note" style="margin-top:14px"></p>
+      </div>
+    </div>
+  </section>
+
   <section>
     <div class="sec-head"><h2>Case inspector</h2></div>
     <p class="sec-note prose">
@@ -437,6 +495,169 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
 </div>
 
 <script type="application/json" id="payload">{
+ "robustness": {
+  "seeds": [
+   {
+    "seed": 1,
+    "control": 0.0,
+    "baseline": 82128.07,
+    "agent": 552871.72
+   },
+   {
+    "seed": 2,
+    "control": 0.0,
+    "baseline": 102495.77,
+    "agent": 617278.22
+   },
+   {
+    "seed": 3,
+    "control": 0.0,
+    "baseline": 75489.22,
+    "agent": 606852.4
+   },
+   {
+    "seed": 4,
+    "control": 0.0,
+    "baseline": 100788.02,
+    "agent": 615114.7
+   },
+   {
+    "seed": 5,
+    "control": 0.0,
+    "baseline": 91414.43,
+    "agent": 629582.72
+   },
+   {
+    "seed": 6,
+    "control": 0.0,
+    "baseline": 90485.34,
+    "agent": 578369.42
+   },
+   {
+    "seed": 7,
+    "control": 0.0,
+    "baseline": 90950.4,
+    "agent": 669534.04
+   },
+   {
+    "seed": 8,
+    "control": 0.0,
+    "baseline": 91521.18,
+    "agent": 652893.05
+   },
+   {
+    "seed": 9,
+    "control": 0.0,
+    "baseline": 95618.86,
+    "agent": 579483.45
+   },
+   {
+    "seed": 10,
+    "control": 0.0,
+    "baseline": 95258.23,
+    "agent": 650430.99
+   },
+   {
+    "seed": 11,
+    "control": 0.0,
+    "baseline": 124790.7,
+    "agent": 620738.38
+   },
+   {
+    "seed": 12,
+    "control": 0.0,
+    "baseline": 102119.3,
+    "agent": 660993.74
+   },
+   {
+    "seed": 13,
+    "control": 0.0,
+    "baseline": 99867.61,
+    "agent": 666627.81
+   },
+   {
+    "seed": 14,
+    "control": 0.0,
+    "baseline": 91640.73,
+    "agent": 678375.19
+   },
+   {
+    "seed": 15,
+    "control": 0.0,
+    "baseline": 114396.74,
+    "agent": 694125.36
+   },
+   {
+    "seed": 16,
+    "control": 0.0,
+    "baseline": 96623.25,
+    "agent": 591874.52
+   },
+   {
+    "seed": 17,
+    "control": 0.0,
+    "baseline": 115674.45,
+    "agent": 598398.5
+   },
+   {
+    "seed": 18,
+    "control": 0.0,
+    "baseline": 116445.03,
+    "agent": 636862.28
+   },
+   {
+    "seed": 19,
+    "control": 0.0,
+    "baseline": 99727.47,
+    "agent": 613590.73
+   },
+   {
+    "seed": 20,
+    "control": 0.0,
+    "baseline": 116880.13,
+    "agent": 652346.07
+   }
+  ],
+  "scenarios": [
+   {
+    "label": "beliefs exact",
+    "model_error": 0.0,
+    "model_bias": 1.0,
+    "agent_median": 625160.55,
+    "baseline_median": 98175.36,
+    "agent_min": 552871.72,
+    "agent_max": 694125.36
+   },
+   {
+    "label": "scatter s=0.25",
+    "model_error": 0.25,
+    "model_bias": 1.0,
+    "agent_median": 619331.77,
+    "baseline_median": 101291.25,
+    "agent_min": 482122.89,
+    "agent_max": 774710.48
+   },
+   {
+    "label": "optimistic x0.7",
+    "model_error": 0.25,
+    "model_bias": 0.7,
+    "agent_median": 474520.63,
+    "baseline_median": 53425.55,
+    "agent_min": 385714.68,
+    "agent_max": 550392.51
+   },
+   {
+    "label": "optimistic x0.5",
+    "model_error": 0.25,
+    "model_bias": 0.5,
+    "agent_median": 331967.36,
+    "baseline_median": 24350.15,
+    "agent_min": 231027.16,
+    "agent_max": 401828.53
+   }
+  ],
+  "n_seeds": 20
+ },
  "meta": {
   "n": 2000,
   "seed": 42,
@@ -2042,6 +2263,114 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     });
     cols.appendChild(acol);
     detail.appendChild(cols);
+  }
+
+
+  /* ---------------------------------------------------- robustness --- */
+  var RB = D.robustness;
+  if (RB) {
+    document.getElementById("robustness-section").hidden = false;
+    var SVGNS = "http://www.w3.org/2000/svg";
+    function svg(tag, attrs) {
+      var n = document.createElementNS(SVGNS, tag);
+      Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+      return n;
+    }
+    function median(a) {
+      var v = a.slice().sort(function (x, y) { return x - y; }), m = v.length >> 1;
+      return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+    }
+    function cv(a) {
+      var mean = a.reduce(function (x, y) { return x + y; }, 0) / a.length;
+      var sd = Math.sqrt(a.reduce(function (x, y) { return x + (y - mean) * (y - mean); }, 0) / a.length);
+      return sd / mean;
+    }
+
+    var seeds = RB.seeds;
+    document.getElementById("rb-seed-sub").textContent =
+      RB.n_seeds + " independent batches of " + num(D.meta.n) + " events. A ratio hides "
+      + "which side moved, so the arms are drawn separately.";
+
+    var W = 640, H = 250, L = 62, R = 10, T = 12, B = 26;
+    var chart = document.getElementById("rb-seed-chart");
+    var top = Math.max.apply(null, seeds.map(function (r) { return r.agent; })) * 1.1;
+    var xOf = function (i) { return L + (i / (seeds.length - 1)) * (W - L - R); };
+    var yOf = function (v) { return T + (1 - v / top) * (H - T - B); };
+
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (f) {
+      var v = top * f;
+      chart.appendChild(svg("line", { x1: L, x2: W - R, y1: yOf(v), y2: yOf(v),
+        stroke: "var(--line-soft)", "stroke-width": 1 }));
+      var t = svg("text", { x: L - 8, y: yOf(v) + 3.5, "text-anchor": "end",
+        fill: "var(--muted)", "font-size": 9.5, "font-family": "IBM Plex Mono, monospace" });
+      t.textContent = v === 0 ? "0" : (Math.round(v / 1000) + "k");
+      chart.appendChild(t);
+    });
+
+    [["control", "var(--neutral)"], ["baseline", "var(--warn)"], ["agent", "var(--accent)"]]
+      .forEach(function (series) {
+        var d = seeds.map(function (r, i) {
+          return (i ? "L" : "M") + xOf(i).toFixed(1) + " " + yOf(r[series[0]]).toFixed(1);
+        }).join(" ");
+        chart.appendChild(svg("path", { d: d, fill: "none", stroke: series[1],
+          "stroke-width": 2, "stroke-linejoin": "round" }));
+        seeds.forEach(function (r, i) {
+          var c = svg("circle", { cx: xOf(i), cy: yOf(r[series[0]]), r: 2.4, fill: series[1] });
+          c.appendChild(svg("title", {})).textContent =
+            "seed " + r.seed + " - " + series[0] + " " + money(r[series[0]]);
+          chart.appendChild(c);
+        });
+      });
+
+    [0, 4, 9, 14, 19].forEach(function (i) {
+      var t = svg("text", { x: xOf(i), y: H - 8, "text-anchor": "middle",
+        fill: "var(--muted)", "font-size": 9.5, "font-family": "IBM Plex Mono, monospace" });
+      t.textContent = "s" + seeds[i].seed;
+      chart.appendChild(t);
+    });
+
+    var agentV = seeds.map(function (r) { return r.agent; });
+    var baseV = seeds.map(function (r) { return r.baseline; });
+    var stats = document.getElementById("rb-seed-stats");
+    [["agent median", money(median(agentV))], ["agent spread", pct(cv(agentV))],
+     ["baseline spread", pct(cv(baseV))]].forEach(function (kv) {
+      var d = el("div", "rb-stat");
+      d.appendChild(el("span", "eyebrow", kv[0]));
+      d.appendChild(el("span", "v", kv[1]));
+      stats.appendChild(d);
+    });
+    var wider = (cv(baseV) / cv(agentV)).toFixed(1);
+    var note = el("div", "rb-stat");
+    note.appendChild(el("span", "eyebrow", "reading"));
+    note.appendChild(el("span", "v", "baseline swings " + wider + "x wider"));
+    stats.appendChild(note);
+
+    var host = document.getElementById("rb-scenarios");
+    var maxA = Math.max.apply(null, RB.scenarios.map(function (x) { return x.agent_median; }));
+    var oracle = RB.scenarios[0].agent_median;
+    RB.scenarios.forEach(function (sc) {
+      var degraded = sc.model_bias < 1;
+      var row = el("div", "sc-row");
+      row.appendChild(el("div", "sc-lbl" + (degraded ? " is-real" : ""), sc.label));
+      var track = el("div", "sc-track");
+      var fill = el("div", "sc-fill" + (degraded ? " is-degraded" : ""));
+      fill.style.width = (sc.agent_median / maxA * 100) + "%";
+      track.appendChild(fill);
+      row.appendChild(track);
+      var delta = sc.agent_median / oracle - 1;
+      row.appendChild(el("div", "sc-v", money(sc.agent_median)
+        + (delta < -0.001 ? "  " + (delta * 100).toFixed(0) + "%" : "")));
+      host.appendChild(row);
+    });
+
+    var worst = RB.scenarios[RB.scenarios.length - 1];
+    document.getElementById("rb-scenario-note").textContent =
+      "Symmetric scatter barely moves the agent, because it mostly preserves the ORDER "
+      + "of actions and a ranker only needs the order. Systematic optimism is the real "
+      + "risk, and it costs up to "
+      + Math.abs(Math.round((worst.agent_median / oracle - 1) * 100)) + "% of the headline. "
+      + "The agent still beats the baseline in every scenario - by more, not less, because "
+      + "when interventions are weaker than believed, being selective matters more.";
   }
 
   D.cases.forEach(function (c, i) {

@@ -5,6 +5,7 @@ behaviour, not fitted to a real book. Change them here, nowhere else.
 """
 
 import math
+import random
 
 SEED_DEFAULT = 42
 
@@ -127,6 +128,57 @@ RESOLUTION_PROB_BY_DAY = [
     sum(w for k, w in enumerate(RESPONSE_DECAY) if day + k <= HORIZON_DAYS)
     for day in range(HORIZON_DAYS + 1)
 ]
+
+# ------------------------------------------------------------ model error ----
+# THE TABLES ABOVE AND BELOW ARE THE ENGINE'S *BELIEFS*, NOT GROUND TRUTH.
+#
+# Until this existed, the simulated world resolved outcomes by reading the very
+# same ACTION_UPLIFT and CURE_HAZARD the ranker prices with -- so the agent did
+# not estimate the outcome model, it *had* it, exactly, for free. Every reported
+# uplift was therefore an upper bound available only to an oracle, and the
+# headline measured "how well does a policy do when its beliefs are correct by
+# construction" rather than "how well does this policy decide". No real dunning
+# system knows these numbers.
+#
+# MODEL_ERROR is the sigma of a lognormal multiplicative gap between belief and
+# truth. 0.0 reproduces the oracle case (kept as a reference upper bound);
+# 0.25 is a plausible well-calibrated shop; 0.50 is a team guessing from
+# published benchmarks -- which is exactly how these constants were set.
+# MODEL_BIAS is the other, more dangerous half. MODEL_ERROR is symmetric
+# scatter, which mostly preserves the ORDER of actions and so barely moves a
+# ranker -- cells that jitter up help as much as cells that jitter down. A team
+# setting these constants from published benchmarks does not make symmetric
+# errors: it makes systematically OPTIMISTIC ones. MODEL_BIAS scales every true
+# uplift, so 0.7 means interventions really work 30% less often than believed.
+MODEL_ERROR_DEFAULT = 0.0
+MODEL_BIAS_DEFAULT = 1.0
+
+
+def build_world_parameters(model_error, seed, model_bias=1.0):
+    """The TRUE parameters the world runs on, as distinct from engine belief.
+
+    Returns (uplift, hazard) perturbed away from the engine's tables. Keyed on
+    `seed`, so a sweep samples over model errors as well as over customers --
+    a single perturbation could otherwise be a lucky or unlucky draw.
+    """
+    if model_error <= 0.0 and model_bias == 1.0:
+        return ({c: dict(r) for c, r in ACTION_UPLIFT.items()},
+                {c: list(h) for c, h in CURE_HAZARD.items()})
+
+    rng = random.Random(f"world:{seed}:{model_error}:{model_bias}")
+
+    def jitter(p, bias=1.0):
+        scatter = math.exp(rng.gauss(0.0, model_error)) if model_error > 0.0 else 1.0
+        return min(1.0, max(0.0, p * bias * scatter))
+
+    # Bias applies to intervention effectiveness only. The self-cure hazard is
+    # the world's own behaviour, not something our actions cause, so a belief
+    # that our nudges work well says nothing about how often customers pay
+    # unprompted -- biasing both would conflate two separate errors.
+    return ({c: {a: jitter(u, model_bias) for a, u in row.items()}
+             for c, row in ACTION_UPLIFT.items()},
+            {c: [jitter(h) for h in row] for c, row in CURE_HAZARD.items()})
+
 
 # ----------------------------------------------------------------- actions ----
 # P(this action causes recovery | customer was NOT going to self-cure).

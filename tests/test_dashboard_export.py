@@ -23,7 +23,9 @@ class DashboardPayloadTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.payload = exporter.build_payload()
+        # The robustness sweep runs 80 full batches; excluded here so the
+        # suite stays fast. Covered directly in RobustnessSweepTests.
+        cls.payload = exporter.build_payload(robustness=False)
         cls.cases = cls.payload["cases"]
 
     # ----------------------------------------------------------- selectors --

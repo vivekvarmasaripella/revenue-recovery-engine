@@ -21,6 +21,10 @@ def main():
     parser.add_argument("--resume", action="store_true",
                         help="append to an existing ledger and skip already-executed actions")
     parser.add_argument("--no-log", action="store_true", help="disable structured logging")
+    parser.add_argument("--model-error", type=float, default=config.MODEL_ERROR_DEFAULT,
+                        help="sigma of the gap between the engine's beliefs and the "
+                             "world's true parameters (0 = oracle, 0.25 calibrated, "
+                             "0.5 guessing)")
     args = parser.parse_args()
 
     # Fail loudly before touching anything: every constant below feeds a
@@ -38,7 +42,8 @@ def main():
     ledger = JsonlLedgerStore(args.ledger_out, resume=args.resume)
 
     try:
-        records = run_batch(events, args.seed, ledger, logger)
+        records = run_batch(events, args.seed, ledger, logger,
+                            model_error=args.model_error)
     finally:
         ledger.close()
         logger.close()

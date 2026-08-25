@@ -1,5 +1,6 @@
 """Build the JSON payload the dashboard embeds."""
 import json
+import statistics
 import os
 import sys
 
@@ -52,7 +53,7 @@ FALLBACK_NOTE = [
 ]
 
 
-def build_payload(seed=SEED, n=N):
+def build_payload(seed=SEED, n=N, robustness=True):
     """The dashboard's embedded data. Returns the dict rather than writing it,
     so the case selectors can be tested without a file side effect."""
     records = run_batch(generate_events(n, seed=seed), seed,
@@ -149,6 +150,7 @@ def build_payload(seed=SEED, n=N):
                          "cure_total": round(config.CURE_TOTAL[cause], 4)}
 
     payload = {
+        "robustness": build_robustness(n) if robustness else None,
         "meta": {"n": n, "seed": seed, "horizon": config.HORIZON_DAYS,
                  "cadence": config.DECISION_CADENCE_DAYS,
                  "currency": "INR"},
@@ -161,6 +163,53 @@ def build_payload(seed=SEED, n=N):
     }
 
     return payload
+
+
+def build_robustness(n, n_seeds=20):
+    """Two questions the headline cannot answer on its own:
+
+      1. Is seed 42 a lucky sample?  -> sweep seeds, plot the arms separately.
+         A ratio hides which side moved; three lines do not.
+      2. Does the agent only win because its beliefs are correct by
+         construction?  -> perturb the world away from what the engine believes.
+
+    Skippable with SKIP_ROBUSTNESS=1 during fast iteration; the dashboard hides
+    the panel rather than showing stale numbers.
+    """
+    if os.environ.get("SKIP_ROBUSTNESS") == "1":
+        return None
+
+    seeds_rows = []
+    for seed in range(1, n_seeds + 1):
+        records = run_batch(generate_events(n, seed=seed), seed,
+                            InMemoryLedgerStore(), StructuredLogger(enabled=False))
+        s = {a: summarize(records, a) for a in ("control", "baseline", "agent")}
+        seeds_rows.append({"seed": seed,
+                           "control": round(s["control"]["net_incremental"], 2),
+                           "baseline": round(s["baseline"]["net_incremental"], 2),
+                           "agent": round(s["agent"]["net_incremental"], 2)})
+
+    scenarios = []
+    for label, model_error, model_bias in (("beliefs exact", 0.0, 1.0),
+                                           ("scatter s=0.25", 0.25, 1.0),
+                                           ("optimistic x0.7", 0.25, 0.7),
+                                           ("optimistic x0.5", 0.25, 0.5)):
+        agent_vals, base_vals = [], []
+        for seed in range(1, n_seeds + 1):
+            records = run_batch(generate_events(n, seed=seed), seed,
+                                InMemoryLedgerStore(), StructuredLogger(enabled=False),
+                                model_error=model_error, model_bias=model_bias)
+            agent_vals.append(summarize(records, "agent")["net_incremental"])
+            base_vals.append(summarize(records, "baseline")["net_incremental"])
+        scenarios.append({
+            "label": label, "model_error": model_error, "model_bias": model_bias,
+            "agent_median": round(statistics.median(agent_vals), 2),
+            "baseline_median": round(statistics.median(base_vals), 2),
+            "agent_min": round(min(agent_vals), 2),
+            "agent_max": round(max(agent_vals), 2),
+        })
+
+    return {"seeds": seeds_rows, "scenarios": scenarios, "n_seeds": n_seeds}
 
 
 def main():

@@ -39,8 +39,17 @@ class _Case:
 
 
 class SimulatedWorld:
-    def __init__(self, seed):
+    def __init__(self, seed, model_error=None, model_bias=None):
         self.seed = seed
+        self.model_error = (config.MODEL_ERROR_DEFAULT if model_error is None
+                            else model_error)
+        self.model_bias = (config.MODEL_BIAS_DEFAULT if model_bias is None
+                           else model_bias)
+        # The world's OWN parameters. It must never read the engine's belief
+        # tables directly: doing so handed the ranker a perfect model of the
+        # outcomes it was being scored on.
+        self._uplift, self._hazard = config.build_world_parameters(
+            self.model_error, seed, self.model_bias)
         self._cases = {}
 
     # ------------------------------------------------------------ setup ----
@@ -62,7 +71,7 @@ class SimulatedWorld:
         not one assumed away at generation time.
         """
         rng = _rng(self.seed, event_id, "cure")
-        for day, hazard in enumerate(config.CURE_HAZARD[true_cause]):
+        for day, hazard in enumerate(self._hazard[true_cause]):
             if rng.random() < hazard:
                 return day
         return None
@@ -82,7 +91,7 @@ class SimulatedWorld:
         touch_index = case.touch_index
         case.touch_index += 1
 
-        uplift = config.ACTION_UPLIFT.get(case.true_cause, {}).get(action, 0.0)
+        uplift = self._uplift.get(case.true_cause, {}).get(action, 0.0)
         if uplift <= 0.0:
             return None
 

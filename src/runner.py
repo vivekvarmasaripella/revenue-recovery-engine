@@ -20,8 +20,9 @@ POLICIES = {
 }
 
 
-def run_batch(events, seed, ledger, logger, arms=("control", "baseline", "agent")):
-    world = SimulatedWorld(seed)
+def run_batch(events, seed, ledger, logger, arms=("control", "baseline", "agent"),
+              model_error=None, model_bias=None):
+    world = SimulatedWorld(seed, model_error=model_error, model_bias=model_bias)
     gateway = SimulatedPaymentGateway(world)
     channel = SimulatedMessageChannel(world)
     work_queue = SimulatedWorkQueue(world)

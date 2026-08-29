@@ -381,6 +381,16 @@ td.warn-col  { color: var(--warn); }
 .pr-cause .pr-c-lbl { color: var(--ink-soft); font-size: 11.5px; }
 .pr-cause .pr-c-v { font-family: "IBM Plex Mono", monospace; font-size: 11px;
                     text-align: right; color: var(--muted); }
+/* Due dates are derived per case from the diagnosis, so show the spread --
+   a single bar would look like the fixed window this replaced. */
+.pr-due { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.pr-due-strip { display: flex; align-items: flex-end; gap: 3px; height: 46px; margin-top: 8px; }
+.pr-due-col { flex: 1; display: flex; flex-direction: column;
+              align-items: center; justify-content: flex-end; height: 100%; }
+.pr-due-bar { width: 100%; background: var(--accent); opacity: .8; border-radius: 1px; min-height: 1px; }
+.pr-due-bar.is-empty { background: var(--line); opacity: .5; }
+.pr-due-lab { font-family: "IBM Plex Mono", monospace; font-size: 9px;
+              color: var(--muted); margin-top: 3px; }
 
 footer {
   border-top: 1px solid var(--line); margin-top: 8px; padding-top: 20px;
@@ -497,6 +507,10 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
         <h4>What became of them</h4>
         <div class="rb-sub" id="pr-sub"></div>
         <div id="pr-funnel"></div>
+        <div class="pr-due">
+          <span class="eyebrow">when they fell due</span>
+          <div class="pr-due-strip" id="pr-due"></div>
+        </div>
         <div class="rb-stats" id="pr-stats"></div>
       </div>
       <div class="panel rb-panel">
@@ -2572,6 +2586,23 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
       row.appendChild(el("div", "pr-v", String(s.n)));
       funnel.appendChild(row);
     });
+
+    /* Due dates are computed per case from the diagnosis posterior, so the
+       spread is the evidence that this is not the flat window it replaced. */
+    var dueHost = document.getElementById("pr-due");
+    var dueMax = Math.max.apply(null, Object.keys(PR.due_days).map(function (k) {
+      return PR.due_days[k];
+    }).concat([1]));
+    for (var d = 0; d <= HORIZON; d++) {
+      var n = PR.due_days[String(d)] || 0;
+      var col = el("div", "pr-due-col");
+      var bar = el("div", "pr-due-bar" + (n ? "" : " is-empty"));
+      bar.style.height = (n ? Math.max(8, n / dueMax * 100) : 2) + "%";
+      bar.title = n + " promise(s) due on day " + d;
+      col.appendChild(bar);
+      col.appendChild(el("div", "pr-due-lab", d % 2 === 0 ? String(d) : ""));
+      dueHost.appendChild(col);
+    }
 
     /* The pair of numbers the section exists to separate: the one the customers
        own, and the one the engine is actually accountable for. */

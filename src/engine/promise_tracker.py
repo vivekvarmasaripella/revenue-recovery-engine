@@ -272,8 +272,17 @@ class PromiseTracker:
         # Follow-up spend is real spend, so it joins the case's cost rather than
         # sitting in a side channel. This keeps the three-way spend partition in
         # metrics.summarize exact.
-        record["cost_incurred"] = round(
-            record["cost_incurred"] + promise.followup_cost, 2)
+        if promise.followup_cost:
+            before = record["cost_incurred"]
+            record["cost_incurred"] = round(before + promise.followup_cost, 2)
+            # The promise loop runs AFTER the orchestrator logged `case.closed`,
+            # so that line already reported the pre-follow-up figure. Without
+            # this, a case reconstructed from its correlation id shows a cost
+            # the ledger disagrees with -- and reconciling the two is the whole
+            # point of threading the id end to end.
+            self._log.bind(correlation_id=correlation_id).info(
+                "case.cost_revised", reason="promise_followup",
+                was=round(before, 2), now=record["cost_incurred"])
         return promise
 
     # ----------------------------------------------------------- summary ----

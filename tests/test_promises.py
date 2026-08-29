@@ -23,6 +23,7 @@ from src.engine.promise_tracker import (
     FOLLOWUP_ACTION, PromiseTracker, due_day_from_belief)
 from src.generator import generate_events
 from src.metrics import summarize
+from src.observability.logging import StructuredLogger
 from src.ports.payment_gateway import PaymentState
 from src.runner import run_batch
 
@@ -427,6 +428,48 @@ class PromiseBatchTests(unittest.TestCase):
         self.assertAlmostEqual(
             summarize(self.on, "agent")["cost"] - summarize(self.off, "agent")["cost"],
             summarize(self.on, "agent")["promise_followup_cost"], places=2)
+
+    def test_the_log_and_the_ledger_agree_on_what_a_case_cost(self):
+        """The promise loop runs after the orchestrator logged `case.closed`, so
+        that line reports the pre-follow-up figure. A `case.cost_revised` entry
+        has to close the gap -- reconciling logs against the ledger by
+        correlation id is the reason the id is threaded end to end at all.
+        """
+        import io
+        import json as _json
+        stream = io.StringIO()
+        records = run_batch(self.events, 42, InMemoryLedgerStore(),
+                            StructuredLogger(stream=stream, enabled=True),
+                            arms=("agent",), promises=True)
+        lines = [_json.loads(l) for l in stream.getvalue().splitlines() if l.strip()]
+
+        final_cost = {}
+        for line in lines:
+            if line["event"] == "case.closed":
+                final_cost[line["correlation_id"]] = line["cost"]
+            elif line["event"] == "case.cost_revised":
+                final_cost[line["correlation_id"]] = line["now"]
+
+        revised = [r for r in records if r["promise_followup_cost"]]
+        self.assertTrue(revised, "some case should have incurred follow-up cost")
+        for r in revised:
+            self.assertAlmostEqual(final_cost[r["case_ref"]], r["cost_incurred"],
+                                   places=2, msg=r["case_ref"])
+
+    def test_a_kept_promise_revises_nothing(self):
+        import io
+        import json as _json
+        stream = io.StringIO()
+        run_batch(self.events, 42, InMemoryLedgerStore(),
+                  StructuredLogger(stream=stream, enabled=True),
+                  arms=("agent",), promises=True)
+        kept = {_json.loads(l)["correlation_id"]
+                for l in stream.getvalue().splitlines() if l.strip()
+                and _json.loads(l)["event"] == "promise.kept"}
+        revised = {_json.loads(l)["correlation_id"]
+                   for l in stream.getvalue().splitlines() if l.strip()
+                   and _json.loads(l)["event"] == "case.cost_revised"}
+        self.assertFalse(kept & revised, "a kept promise costs nothing to chase")
 
     def test_the_promise_loop_is_deterministic(self):
         again = run_batch(self.events, 42, InMemoryLedgerStore(), silent_logger(),

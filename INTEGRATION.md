@@ -213,7 +213,7 @@ If your adapter passes those three, the engine will not be able to tell it
 from the simulator — which is the entire point of the seam.
 
 `tests/test_razorpay_adapter.py` is the worked example of doing this for a real
-vendor: 35 tests, no network and no credentials, because `RazorpayClient` takes
+vendor: 41 tests, no network and no credentials, because `RazorpayClient` takes
 an injectable `transport` callable. Build yours the same way and the tests that
 matter — the ones asserting you did *not* charge, did *not* substitute a
 channel, did *not* send into quiet hours — stay runnable in CI.

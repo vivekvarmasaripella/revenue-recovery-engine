@@ -35,7 +35,7 @@ Python 3.9+, standard library only.
 | `--model-bias` | scales true intervention effectiveness; 0.7 = they really work 30% less well than believed |
 | `--promise-demo` | record a promise to pay on every human-handled case, verify it, re-escalate breaks |
 | `--live-probe` | run the real engine against real Razorpay test-mode adapters (read-only) |
-| `--live-send-to` | with `--live-probe`, also create a real payment link and notify an address |
+| `--live-send-to` | with `--live-probe`, also create a real payment link and notify an address. Refused without `--live-probe` rather than ignored — it is the one flag that reaches a person |
 
 ## Why "incremental", not "gross"
 
@@ -163,7 +163,7 @@ Four things worth knowing before pointing it at anything:
   adapter will not undo that.
 
 `tests/test_razorpay_adapter.py` drives all of it through an injected transport:
-35 tests, no network, no credentials.
+41 tests, no network, no credentials.
 
 ### Promise to pay
 
@@ -262,6 +262,14 @@ safety property holds — nothing is dispatched twice — but a report produced
 from a resumed batch understates effort and spend, and should not be compared
 against a clean run. Restoring the rest needs the per-touch detail read back out
 of the ledger, which nothing currently does (see below).
+
+The promise tracker inherits that limitation exactly. It looks for a handoff in
+`record["touches"]` to know when a commitment was made; on a resumed batch no
+touch is re-executed, so every case reports `promise_skipped_reason =
+"no_handoff_touch"` and **the promise section disappears rather than showing a
+degraded number**. That is the intended direction — silence beats a break-rate
+computed from a replay — but it means `--resume --promise-demo` is not a
+combination to demo from.
 
 ### Config validation
 
@@ -435,9 +443,10 @@ Two panels answer the questions a reader asks before believing any of it:
   6.4x to 13.6x. That chart is the answer to "isn't it just winning because you
   rigged the simulation", and it is now on the page rather than buried in this
   file.
-- **Promises to pay** — the record → kept/broken → re-escalated funnel, with the
-  kept share broken out by true root cause, because that is what explains the
-  low keep rate.
+- **Promises to pay** — the record → kept/broken → re-escalated funnel, the
+  spread of due dates across the horizon (evidence they are derived per case,
+  not a fixed window), and the kept share by true root cause, which is what
+  explains the low keep rate.
 
 Regenerate after any engine change. This rewrites both the sidecar JSON and the
 payload embedded in `dashboard.html` itself:

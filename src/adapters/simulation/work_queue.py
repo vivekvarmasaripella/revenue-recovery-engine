@@ -18,7 +18,10 @@ class SimulatedWorkQueue(WorkQueue):
         if request.idempotency_key in self._seen:
             return self._seen[request.idempotency_key]
 
-        if request.action in RECOVERY_ACTIONS:
+        # `world` is optional so this can stand in as a plain recording queue
+        # where there is no simulation to move -- the live probe composes real
+        # Razorpay services with this, since Razorpay has no work-queue product.
+        if request.action in RECOVERY_ACTIONS and self._world is not None:
             self._world.apply_intervention(request.case_ref, request.action,
                                            request.requested_day)
 

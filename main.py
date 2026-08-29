@@ -53,6 +53,13 @@ def main():
         print(str(exc), file=sys.stderr)
         return 2
 
+    # --live-send-to is the only flag here that reaches a real person. Silently
+    # ignoring it would leave someone believing a message went out.
+    if args.live_send_to and not args.live_probe:
+        print("--live-send-to only applies with --live-probe. Nothing was sent.",
+              file=sys.stderr)
+        return 2
+
     if args.live_probe:
         return _run_live_probe(args)
 

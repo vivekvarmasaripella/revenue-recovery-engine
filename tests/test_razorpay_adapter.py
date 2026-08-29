@@ -11,6 +11,7 @@ deliver, not sending into quiet hours, not double-charging on replay.
 """
 
 import json
+import time
 import unittest
 
 from src import config, runner
@@ -303,6 +304,15 @@ class ChannelTests(unittest.TestCase):
         self._channel(t, now_epoch=1_700_000_000).send(message())
         ttl = t.calls[-1]["body"]["expire_by"] - 1_700_000_000
         self.assertGreater(ttl, config.HORIZON_DAYS * 24 * 3600)
+
+    def test_an_expiry_is_set_even_when_no_clock_is_injected(self):
+        """`now_epoch` exists so tests can pin the clock, not so production can
+        skip the expiry. Omitting it used to leave links alive forever, which is
+        a different promise from the one the module documents."""
+        t = transport({"/payment_links": (200, {"id": "plink_1", "status": "created"})})
+        self._channel(t).send(message())
+        self.assertIn("expire_by", t.calls[-1]["body"])
+        self.assertGreater(t.calls[-1]["body"]["expire_by"], time.time())
 
     def test_the_case_is_traceable_from_razorpays_side(self):
         t = transport({"/payment_links": (200, {"id": "plink_1", "status": "created"})})

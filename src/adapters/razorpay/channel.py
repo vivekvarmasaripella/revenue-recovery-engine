@@ -35,6 +35,8 @@ a customer responding days after the send -- a link that expires first would
 make that model wrong.
 """
 
+import time
+
 from ... import config
 from ...ports.message_channel import DeliveryReceipt, MessageChannel
 from .client import RazorpayError
@@ -161,8 +163,11 @@ class RazorpayMessageChannel(MessageChannel):
                 "engine_action": request.action,
             },
         }
-        if self._now_epoch is not None:
-            payload["expire_by"] = int(self._now_epoch) + LINK_TTL_SECONDS
+        # Always set an expiry. Leaving it unset means the link never dies,
+        # which is a different promise from the one the docstring above makes --
+        # and `now_epoch` is injectable only so tests can pin it.
+        now = self._now_epoch if self._now_epoch is not None else time.time()
+        payload["expire_by"] = int(now) + LINK_TTL_SECONDS
         if self._callback_url:
             payload["callback_url"] = self._callback_url
             payload["callback_method"] = "get"

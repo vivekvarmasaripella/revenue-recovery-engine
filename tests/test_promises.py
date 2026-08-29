@@ -6,6 +6,7 @@ a real queue -- rather than a status string on a record. That distinction is the
 one the concession-ceiling defect was made of.
 """
 
+import inspect
 import unittest
 
 from src import config
@@ -15,8 +16,11 @@ from src.adapters.simulation.gateway import SimulatedPaymentGateway
 from src.adapters.simulation import work_queue as work_queue_mod
 from src.adapters.simulation.work_queue import SimulatedWorkQueue
 from src.adapters.simulation.world import SimulatedWorld
+from src.engine.diagnoser import posterior_over_causes
 from src.engine.executor import Executor
-from src.engine.promise_tracker import FOLLOWUP_ACTION, PromiseTracker
+from src.engine import promise_tracker
+from src.engine.promise_tracker import (
+    FOLLOWUP_ACTION, PromiseTracker, due_day_from_belief)
 from src.generator import generate_events
 from src.metrics import summarize
 from src.ports.payment_gateway import PaymentState
@@ -55,27 +59,32 @@ class PromiseLifecycleTests(unittest.TestCase):
         self.event = make_event(true_cause="fraud_suspected", amount=9000.0,
                                 event_id="evt_promise")
 
-    def _record(self, gateway, day=0):
-        tracker, queue = _tracker(gateway)
+    def _record(self, gateway, day=0, tracker=None, posterior=None):
+        queue = None
+        if tracker is None:
+            tracker, queue = _tracker(gateway)
         record = {
             "human_review": True,
             "cost_incurred": config.ESCALATION_COST,
             "touches": [{"day": day, "action": "human_escalation"}],
+            "diagnosis_posterior": posterior or {self.event.true_root_cause: 1.0},
         }
         promise = tracker.attach(record, event=self.event,
                                  case_ref="evt_promise:agent",
                                  correlation_id="evt_promise:agent")
         return record, promise, queue, tracker
 
-    def test_a_promise_is_due_a_window_out_and_checked_after_grace(self):
+    def test_a_promise_is_checked_after_a_grace_period(self):
         record, promise, _, _ = self._record(StubGateway(settled_on_day=None), day=3)
-        self.assertEqual(promise.due_day, 3 + config.PROMISE_WINDOW_DAYS)
         self.assertEqual(promise.check_day,
                          promise.due_day + config.PROMISE_GRACE_DAYS)
         self.assertEqual(record["promise_due_day"], promise.due_day)
+        self.assertGreaterEqual(promise.due_day, 3 + config.PROMISE_MIN_DAYS)
+        self.assertLessEqual(promise.check_day, config.HORIZON_DAYS)
 
     def test_money_arriving_by_the_check_day_is_a_kept_promise(self):
-        gateway = StubGateway(settled_on_day=4)
+        # A fraud hold falls due at PROMISE_MIN_DAYS, so settle inside that.
+        gateway = StubGateway(settled_on_day=1)
         record, promise, queue, _ = self._record(gateway)
         self.assertEqual(promise.status, "kept")
         self.assertEqual(record["promise_status"], "kept")
@@ -123,11 +132,144 @@ class PromiseLifecycleTests(unittest.TestCase):
             tracker, _ = _tracker(gateway, queue=queue, ledger=ledger)
             tracker.attach(
                 {"human_review": True, "cost_incurred": 0.0,
-                 "touches": [{"day": 0, "action": "human_escalation"}]},
+                 "touches": [{"day": 0, "action": "human_escalation"}],
+                 "diagnosis_posterior": {"fraud_suspected": 1.0}},
                 event=self.event, case_ref="evt_promise:agent",
                 correlation_id="evt_promise:agent")
 
         self.assertEqual(len(queue.items), 1)
+
+
+class DueDayFromBeliefTests(unittest.TestCase):
+    """The due date is priced off the survival model, from BELIEF not truth.
+
+    A flat window tests nothing on a card that never self-cures, and tests the
+    payday spike rather than the customer on an insufficient-funds case.
+    """
+
+    def _due(self, posterior, day=0):
+        return due_day_from_belief(posterior, day)
+
+    def test_it_never_reads_the_true_cause(self):
+        """The signature takes a posterior. Nothing in this module may reach for
+        `true_root_cause` -- that is oracle data, and using it here would
+        reintroduce the 'beliefs correct by construction' defect somewhere
+        nobody would think to look."""
+        source = inspect.getsource(promise_tracker)
+        self.assertNotIn("true_root_cause", source)
+        self.assertNotIn("true_cause", source)
+
+    def test_a_customer_who_will_never_pay_alone_is_held_to_an_early_date(self):
+        """A dead card is a genuine non-payer on day zero, so there is nothing
+        to wait for -- the promise falls due as soon as one can be made.
+
+        This is the direction that matters. Asking instead "have many of them
+        cured by now" pushes the due date to the END of the horizon for exactly
+        the customers who were never going to pay unprompted, which is backwards.
+        """
+        for cause in ("expired_card", "fraud_suspected"):
+            self.assertEqual(self._due({cause: 1.0}, 0), config.PROMISE_MIN_DAYS,
+                             f"{cause} should fall due immediately")
+
+    def test_insufficient_funds_waits_out_the_payday_spike(self):
+        """The one cause where the customer genuinely might pay unprompted, so
+        the commitment is tested as late as the clock allows."""
+        self.assertEqual(self._due({"insufficient_funds": 1.0}, 0),
+                         config.HORIZON_DAYS - config.PROMISE_GRACE_DAYS)
+
+    def test_more_remaining_self_cure_risk_means_a_later_due_date(self):
+        self.assertLess(self._due({"expired_card": 1.0}),
+                        self._due({"issuer_unavailable": 1.0}))
+        self.assertLess(self._due({"issuer_unavailable": 1.0}),
+                        self._due({"insufficient_funds": 1.0}))
+
+    def test_an_ambiguous_posterior_lands_between_its_causes(self):
+        """`do_not_honor` mixes insufficient funds with two causes that never
+        self-cure, so its due date must sit between theirs rather than snapping
+        to whichever is the argmax."""
+        early = self._due({"fraud_suspected": 1.0})
+        late = self._due({"insufficient_funds": 1.0})
+        mixed = self._due(posterior_over_causes("do_not_honor"))
+        self.assertGreater(mixed, early)
+        self.assertLess(mixed, late)
+
+    def test_it_is_conditioned_on_the_handoff_day_not_day_zero(self):
+        """The customer is known unpaid at handoff, so the hazard already spent
+        before then must not be counted again."""
+        # insufficient_funds saturates at the last checkable day either way, so
+        # use a cause whose due date has room to move.
+        self.assertGreater(self._due({"issuer_unavailable": 1.0}, day=6),
+                           self._due({"issuer_unavailable": 1.0}, day=0))
+
+    def test_the_due_day_always_leaves_room_for_the_grace_check(self):
+        for day in range(0, config.HORIZON_DAYS + 1):
+            if not PromiseTracker.observable(day):
+                continue
+            for posterior in ({"expired_card": 1.0}, {"insufficient_funds": 1.0},
+                              {"fraud_suspected": 1.0}):
+                due = self._due(posterior, day)
+                self.assertGreaterEqual(due, day + config.PROMISE_MIN_DAYS)
+                self.assertLessEqual(due + config.PROMISE_GRACE_DAYS,
+                                     config.HORIZON_DAYS)
+
+
+class BrokenPromiseCapTests(unittest.TestCase):
+    """Stop offering the lever to a serial promise-breaker.
+
+    The same shape as the contact and retry caps: a stopping rule binding
+    against accumulated behaviour. NOTE this cap does not bind in the demo
+    batch -- the generator gives every event a distinct customer_id -- so it is
+    exercised here directly rather than through a run.
+    """
+
+    def setUp(self):
+        self.event = make_event(true_cause="fraud_suspected", amount=9000.0)
+        self.tracker, self.queue = _tracker(StubGateway(settled_on_day=None))
+
+    def _attach(self, case_ref):
+        record = {"human_review": True, "cost_incurred": 0.0,
+                  "touches": [{"day": 0, "action": "human_escalation"}],
+                  "diagnosis_posterior": {"fraud_suspected": 1.0}}
+        self.tracker.attach(record, event=self.event, case_ref=case_ref,
+                            correlation_id=case_ref)
+        return record
+
+    def test_breaks_accumulate_per_customer(self):
+        self._attach("c1:agent")
+        self.assertEqual(self.tracker.broken_promise_count(self.event.customer_id), 1)
+        self._attach("c2:agent")
+        self.assertEqual(self.tracker.broken_promise_count(self.event.customer_id), 2)
+
+    def test_the_lever_is_withdrawn_once_the_cap_is_reached(self):
+        for i in range(config.MAX_BROKEN_PROMISES):
+            self._attach(f"c{i}:agent")
+        self.assertTrue(self.tracker.cap_reached(self.event.customer_id))
+
+        record = self._attach("c_over:agent")
+        self.assertIsNone(record["promise_status"])
+        self.assertEqual(record["promise_skipped_reason"], "broken_promise_cap")
+        self.assertEqual(len(self.tracker.promises), config.MAX_BROKEN_PROMISES,
+                         "no further promise may be recorded")
+
+    def test_a_suppressed_promise_raises_no_further_ticket(self):
+        """The case already raised one on handoff. Billing a second follow-up
+        for a promise we declined to take would be charging for nothing."""
+        for i in range(config.MAX_BROKEN_PROMISES):
+            self._attach(f"c{i}:agent")
+        before = len(self.queue.items)
+        record = self._attach("c_over:agent")
+        self.assertEqual(len(self.queue.items), before)
+        self.assertEqual(record["cost_incurred"], 0.0)
+
+    def test_a_kept_promise_does_not_count_towards_the_cap(self):
+        tracker, _ = _tracker(StubGateway(settled_on_day=1))
+        tracker.attach(
+            {"human_review": True, "cost_incurred": 0.0,
+             "touches": [{"day": 0, "action": "human_escalation"}],
+             "diagnosis_posterior": {"fraud_suspected": 1.0}},
+            event=self.event, case_ref="k:agent", correlation_id="k:agent")
+        self.assertEqual(tracker.broken_promise_count(self.event.customer_id), 0)
+        self.assertFalse(tracker.cap_reached(self.event.customer_id))
 
 
 class PromiseEligibilityTests(unittest.TestCase):
@@ -135,6 +277,7 @@ class PromiseEligibilityTests(unittest.TestCase):
         self.event = make_event(true_cause="fraud_suspected", amount=9000.0)
 
     def _attach(self, record):
+        record.setdefault("diagnosis_posterior", {"fraud_suspected": 1.0})
         tracker, queue = _tracker(StubGateway(settled_on_day=None))
         tracker.attach(record, event=self.event, case_ref="c:agent",
                        correlation_id="c:agent")
@@ -150,7 +293,7 @@ class PromiseEligibilityTests(unittest.TestCase):
 
     def test_a_handoff_too_late_to_check_is_skipped_not_marked_broken(self):
         """Otherwise the break rate would measure the horizon, not the customer."""
-        late = config.HORIZON_DAYS - config.PROMISE_WINDOW_DAYS
+        late = config.HORIZON_DAYS - config.PROMISE_GRACE_DAYS
         self.assertFalse(PromiseTracker.observable(late))
         record, tracker, queue = self._attach({
             "human_review": True, "cost_incurred": 0.0,
@@ -161,7 +304,7 @@ class PromiseEligibilityTests(unittest.TestCase):
         self.assertEqual(queue.items, [], "no task for a promise never made")
 
     def test_a_promise_is_recorded_when_the_clock_has_room(self):
-        latest = (config.HORIZON_DAYS - config.PROMISE_WINDOW_DAYS
+        latest = (config.HORIZON_DAYS - config.PROMISE_MIN_DAYS
                   - config.PROMISE_GRACE_DAYS)
         self.assertTrue(PromiseTracker.observable(latest))
 

@@ -123,8 +123,8 @@ class DashboardPayloadTests(unittest.TestCase):
     def test_the_promise_panel_has_everything_the_renderer_reads(self):
         promises = self.payload["promises"]
         for key in ("recorded", "kept", "broken", "reescalated", "keep_rate",
-                    "break_detection_rate", "followup_cost", "window_days",
-                    "grace_days", "by_cause"):
+                    "break_detection_rate", "followup_cost", "cure_threshold",
+                    "grace_days", "by_cause", "due_days"):
             self.assertIn(key, promises)
 
     def test_the_promise_panel_is_built_from_a_run_that_recorded_some(self):

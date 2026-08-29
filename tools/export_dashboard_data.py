@@ -192,12 +192,24 @@ def build_promises(seed, n):
         "keep_rate": round(agent["promise_keep_rate"], 4),
         "break_detection_rate": round(agent["promise_break_detection_rate"], 4),
         "followup_cost": round(agent["promise_followup_cost"], 2),
-        "window_days": config.PROMISE_WINDOW_DAYS,
+        "cure_threshold": config.PROMISE_DUE_SELFCURE_FLOOR,
         "grace_days": config.PROMISE_GRACE_DAYS,
+        # Where the due dates actually landed, since they are derived per case
+        # from the diagnosis posterior rather than being a fixed window.
+        "due_days": _promise_due_days(records),
         # Which causes actually reach a human, and therefore which customers the
         # keep rate is about. This is the honest answer to "why is it so low".
         "by_cause": _promise_causes(records),
     }
+
+
+def _promise_due_days(records):
+    hist = {}
+    for r in records:
+        if r.get("promise_due_day") is not None:
+            key = str(r["promise_due_day"])
+            hist[key] = hist.get(key, 0) + 1
+    return dict(sorted(hist.items(), key=lambda kv: int(kv[0])))
 
 
 def _promise_causes(records):

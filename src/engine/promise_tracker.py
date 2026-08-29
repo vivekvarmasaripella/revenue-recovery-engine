@@ -16,8 +16,9 @@ Two honesty notes, both of which matter for reading the numbers:
 
 * **The due date is modelled, not observed.** Nothing in this repo talks to a
   support agent, so there is no real disposition to read; the promise is
-  modelled as falling `config.PROMISE_WINDOW_DAYS` after the handoff. In
-  production that date comes off the ticket the human closed.
+  modelled as falling due when the customer stops being someone who might have
+  paid anyway (see `due_day_from_belief`). In production that date comes off the
+  ticket the human closed.
 * **The outcome is not modelled.** Whether the money arrives by the due day is
   read from the gateway exactly like any other settlement, through the same
   port, with no access to the counterfactual. So a promise here can genuinely
@@ -53,6 +54,45 @@ NULL_PROMISE_FIELDS = {
     "promise_followup_cost": 0.0,
     "promise_skipped_reason": None,
 }
+
+
+def due_day_from_belief(posterior, recorded_on_day):
+    """The day a commitment falls due, priced off the same survival model as
+    every other timing decision the engine makes.
+
+    A flat "five days out" tests the payday spike rather than the customer on an
+    insufficient-funds case, and waits for no reason on a dead card. Instead,
+    walk forward from the handoff and stop on the first day the belief-weighted
+    REMAINING self-cure risk has fallen to `PROMISE_DUE_SELFCURE_FLOOR`:
+
+        remaining(d) = Σ_c P(c | code) · [1 − survival_between(c, d, horizon)]
+
+    Note the direction. The question is not "have many of them cured by now" --
+    an expired card never does, and asking it that way pushes the due date to
+    the far end of the horizon for precisely the customers who were never going
+    to pay unprompted. The question is "is there still a real chance they pay
+    without us". A dead card answers no immediately, so its promise falls due
+    early; insufficient funds, where the spike is genuine, falls due late.
+
+    **Marginalised over the posterior, never the true cause.** The true cause is
+    oracle data the policy is forbidden to see — using it here would reintroduce
+    exactly the "beliefs correct by construction" defect the world-parameter
+    separation exists to prevent, in a module nobody would think to check.
+    A belief that never gets below the floor inside the horizon falls through to
+    the last checkable day, which is right: there was no moment at which the
+    customer stopped plausibly paying on their own, so the promise is tested as
+    late as the clock allows.
+    """
+    earliest = recorded_on_day + config.PROMISE_MIN_DAYS
+    latest = config.HORIZON_DAYS - config.PROMISE_GRACE_DAYS
+    for day in range(earliest, latest + 1):
+        remaining = sum(
+            weight * (1.0 - config.survival_between(cause, day, config.HORIZON_DAYS))
+            for cause, weight in posterior.items()
+        )
+        if remaining <= config.PROMISE_DUE_SELFCURE_FLOOR:
+            return day
+    return latest
 
 
 @dataclass
@@ -91,6 +131,7 @@ class PromiseTracker:
         self._executor = executor
         self._log = logger
         self.promises = []
+        self._broken_by_customer = {}
 
     # ---------------------------------------------------------- recording ----
     @staticmethod
@@ -102,11 +143,25 @@ class PromiseTracker:
         make the break rate an artefact of the clock. Such cases get no promise
         and are counted separately as skipped.
         """
-        return (day + config.PROMISE_WINDOW_DAYS
+        return (day + config.PROMISE_MIN_DAYS
                 + config.PROMISE_GRACE_DAYS) <= config.HORIZON_DAYS
 
-    def record(self, *, case_ref, customer_ref, amount, currency, day, correlation_id):
-        due_day = day + config.PROMISE_WINDOW_DAYS
+    def broken_promise_count(self, customer_ref):
+        return self._broken_by_customer.get(customer_ref, 0)
+
+    def cap_reached(self, customer_ref):
+        """Has this customer broken enough promises to stop offering the lever?
+
+        The same shape as the contact and retry caps: a stopping rule that binds
+        against accumulated behaviour rather than a snapshot. Taking a third
+        commitment from someone who has broken two is not diligence, it is a way
+        to keep a case open while nothing happens.
+        """
+        return self.broken_promise_count(customer_ref) >= config.MAX_BROKEN_PROMISES
+
+    def record(self, *, case_ref, customer_ref, amount, currency, day,
+               posterior, correlation_id):
+        due_day = due_day_from_belief(posterior, day)
         promise = Promise(
             case_ref=case_ref, customer_ref=customer_ref, amount=amount,
             currency=currency, recorded_on_day=day, due_day=due_day,
@@ -139,8 +194,11 @@ class PromiseTracker:
             return promise
 
         promise.status = "broken"
+        self._broken_by_customer[promise.customer_ref] = (
+            self.broken_promise_count(promise.customer_ref) + 1)
         log.info("promise.broken", due_day=promise.due_day,
-                 check_day=promise.check_day)
+                 check_day=promise.check_day,
+                 broken_by_customer=self.broken_promise_count(promise.customer_ref))
 
         execution = self._executor.execute(
             event=event, case_ref=promise.case_ref, action=FOLLOWUP_ACTION,
@@ -190,9 +248,19 @@ class PromiseTracker:
             record["promise_skipped_reason"] = "insufficient_clock"
             return None
 
+        if self.cap_reached(event.customer_id):
+            record["promise_skipped_reason"] = "broken_promise_cap"
+            self._log.bind(correlation_id=correlation_id).info(
+                "promise.suppressed", customer_ref=event.customer_id,
+                broken=self.broken_promise_count(event.customer_id))
+            return None
+
         promise = self.record(
             case_ref=case_ref, customer_ref=event.customer_id,
             amount=event.amount, currency=event.currency, day=day,
+            # The engine's BELIEF about the cause, off the record it just wrote
+            # -- never the true cause, which the policy is not allowed to see.
+            posterior=record["diagnosis_posterior"],
             correlation_id=correlation_id)
         self.settle(promise, event=event, correlation_id=correlation_id)
 

@@ -175,27 +175,52 @@ a break as a high-priority task through the same `Executor` (so a replayed batch
 cannot raise the same follow-up twice).
 
 Off by default, because **the due date is modelled, not observed** — nothing
-here talks to a support agent, so the promise is modelled as falling
-`PROMISE_WINDOW_DAYS` after handoff. The *outcome* is not modelled: whether the
-money arrives is read from the gateway like any other settlement.
+here talks to a support agent. The *outcome* is not modelled: whether the money
+arrives is read from the gateway like any other settlement.
+
+**The due date is priced, not picked.** A commitment only tests anything once
+the customer has stopped being someone who might have paid anyway, so it falls
+due on the first day the *remaining* self-cure risk drops below
+`PROMISE_DUE_SELFCURE_FLOOR` — marginalised over the diagnosis posterior, the
+same survival model that decides every other timing question:
+
+| observed code | falls due | why |
+|---|---|---|
+| `expired_card` | day 2 | never self-cures, so nothing to wait for |
+| `3ds_abandon` | day 2 | the ones who re-attempt do it immediately |
+| `generic_decline` | day 5 | mixed belief |
+| `do_not_honor` | day 8 | part insufficient-funds, part fraud/velocity |
+| `insufficient_funds` | day 13 | wait out the payday spike |
+
+Note the direction. Asking instead *"have many of them cured by now"* pushes the
+due date to the **end** of the horizon for precisely the customers who were
+never going to pay unprompted — backwards. And it is computed from the
+posterior, never `true_root_cause`: that is oracle data the policy may not see,
+and using it here would smuggle the "beliefs correct by construction" defect
+back in through a module nobody would think to check.
+`test_it_never_reads_the_true_cause` greps the module to keep it out.
+
+A customer who breaks `MAX_BROKEN_PROMISES` is no longer offered the lever —
+the same stopping-rule shape as the contact and retry caps. It is unit-tested
+but **does not bind in this batch**: the synthetic generator gives every event a
+distinct customer, so no customer ever gets a second promise. It is doing no
+work in any number below.
 
 `--promise-demo` on the standard batch:
 
 ```
-promises recorded         75          kept 13          broken 62
-broken and re-escalated   62          breaks caught    100.0%
+promises recorded         83          kept 14          broken 69
+broken and re-escalated   69          breaks caught    100.0%
 ```
 
 **Read the 17% keep rate correctly.** It is a fact about *which* cases reach a
-human — disputes and fraud holds, whose causes barely self-cure by construction
-(`fraud_suspected` alone is 28 of the 75). Insufficient-funds promises, where
-the customer genuinely was just waiting on payday, are kept 5 times in 12. No
-policy change here would move that number, and a tracker reporting a high keep
-rate would be telling you it only recorded the easy ones.
+human — disputes and fraud holds, whose causes barely self-cure by
+construction. No policy change here would move that number, and a tracker
+reporting a high keep rate would be telling you it only recorded the easy ones.
 
 The number this feature is accountable for is the other one: **100% of broken
 promises raised a follow-up task** instead of being silently lost. That is the
-leak it closes. It costs ₹7,440 in follow-up time on this batch, which is
+leak it closes. It costs ₹8,280 in follow-up time on this batch, which is
 counted in the arm's spend rather than hidden beside it.
 
 ### Constraint gate

@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Recovery Ledger</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -733,27 +734,35 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
   "n_seeds": 20
  },
  "promises": {
-  "recorded": 75,
-  "kept": 13,
-  "broken": 62,
-  "reescalated": 62,
-  "keep_rate": 0.1733,
+  "recorded": 83,
+  "kept": 14,
+  "broken": 69,
+  "reescalated": 69,
+  "keep_rate": 0.1687,
   "break_detection_rate": 1.0,
-  "followup_cost": 7440.0,
-  "window_days": 5,
+  "followup_cost": 8280.0,
+  "cure_threshold": 0.1,
   "grace_days": 1,
+  "due_days": {
+   "2": 17,
+   "4": 5,
+   "5": 14,
+   "8": 33,
+   "11": 6,
+   "13": 8
+  },
   "by_cause": {
    "fraud_suspected": {
     "n": 28,
     "kept": 3
    },
    "expired_card": {
-    "n": 18,
+    "n": 24,
     "kept": 2
    },
    "insufficient_funds": {
-    "n": 12,
-    "kept": 5
+    "n": 14,
+    "kept": 6
    },
    "3ds_abandon": {
     "n": 8,
@@ -2540,9 +2549,10 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
   if (PR && PR.recorded) {
     document.getElementById("promise-section").hidden = false;
     document.getElementById("pr-sub").textContent =
-      PR.recorded + " commitments recorded on human-handled cases, due "
-      + PR.window_days + " days out, checked after " + PR.grace_days
-      + " day of grace.";
+      PR.recorded + " commitments on human-handled cases. Each falls due once the "
+      + "REMAINING chance of self-cure drops below " + pct(PR.cure_threshold)
+      + " - set by the diagnosis, not a fixed window - then checked after "
+      + PR.grace_days + " day of grace.";
 
     var steps = [
       { label: "recorded", n: PR.recorded, cls: "" },

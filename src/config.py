@@ -302,20 +302,42 @@ HIGH_VALUE_AMOUNT = 8000.0
 
 # ------------------------------------------------------- promise to pay ----
 # A case handed to a person often produces a commitment -- "I will pay by
-# Thursday". PROMISE_WINDOW_DAYS is how far out that commitment is modelled to
-# fall, and PROMISE_GRACE_DAYS is how long we wait past it before calling the
-# promise broken.
+# Thursday".
 #
 # THE PROMISE DATE IS MODELLED, NOT OBSERVED. Nothing in this repo talks to a
 # support agent, so there is no real disposition to read. In production the due
-# date comes from the ticket the human closes, and this constant disappears.
-# What is NOT modelled is the outcome: whether the money actually arrives by
-# the due day is read from the gateway like any other settlement, so a promise
-# genuinely can be kept or broken.
-PROMISE_WINDOW_DAYS = 5
-PROMISE_GRACE_DAYS = 1
+# date comes from the ticket the human closes. What is NOT modelled is the
+# outcome: whether the money actually arrives by the due day is read from the
+# gateway like any other settlement, so a promise genuinely can be kept or broken.
+#
+# The due day is not a flat constant. A commitment is only a real test once the
+# customer has stopped being someone who might have paid unprompted, so the due
+# day is the first day the REMAINING self-cure risk between then and the horizon
+# falls to PROMISE_DUE_SELFCURE_FLOOR or below.
+#
+# Note the direction. The question is not "have many of them cured by now" --
+# for an expired card the answer is never yes, and asking it that way pushes the
+# due date to the far end of the horizon for exactly the customers who were
+# never going to pay on their own. The question is "is there still a real chance
+# they pay without us", and a dead card answers no on day zero. So expired cards
+# and fraud holds fall due early; insufficient funds, where the payday spike is
+# genuine, falls due late.
+#
+# Crucially this is computed from the DIAGNOSIS POSTERIOR, never the true cause
+# -- see promise_tracker.due_day_from_belief. Same survival model that already
+# decides every other timing question in the engine.
+PROMISE_DUE_SELFCURE_FLOOR = 0.10
+PROMISE_MIN_DAYS = 2                 # nobody promises to pay in zero days
+PROMISE_GRACE_DAYS = 1               # wait this long past due before calling it broken
 # Chasing a broken promise is a second human touch, and costs like one.
 PROMISE_FOLLOWUP_COST = ESCALATION_COST
+# After this many broken promises, stop offering the lever to that customer.
+# Mirrors the contact and retry caps: a serial promise-breaker is not somebody
+# to keep taking commitments from. NOTE: the synthetic generator gives every
+# event a distinct customer_id, so this cap never binds in the demo batch. It is
+# implemented and unit-tested for the production case, where one customer has
+# many failed payments -- it is not doing work in any number reported here.
+MAX_BROKEN_PROMISES = 2
 
 # Causes below this posterior weight are not used to seed candidate actions
 # (they are still priced in the marginalisation).
@@ -460,18 +482,23 @@ def validate():
         problems.append("HIGH_VALUE_AMOUNT must be non-negative")
 
     # -- promise to pay
-    if PROMISE_WINDOW_DAYS <= 0:
-        problems.append(f"PROMISE_WINDOW_DAYS must be positive, got {PROMISE_WINDOW_DAYS}")
+    if PROMISE_MIN_DAYS <= 0:
+        problems.append(f"PROMISE_MIN_DAYS must be positive, got {PROMISE_MIN_DAYS}")
     if PROMISE_GRACE_DAYS < 0:
         problems.append(f"PROMISE_GRACE_DAYS must be non-negative, got {PROMISE_GRACE_DAYS}")
+    if not _is_prob(PROMISE_DUE_SELFCURE_FLOOR):
+        problems.append(
+            f"PROMISE_DUE_SELFCURE_FLOOR must be in [0,1], got {PROMISE_DUE_SELFCURE_FLOOR}")
     # A promise nobody can ever check is worse than no promise at all: it would
     # report a 0% break rate purely because the clock ran out first.
-    if PROMISE_WINDOW_DAYS + PROMISE_GRACE_DAYS > HORIZON_DAYS:
+    if PROMISE_MIN_DAYS + PROMISE_GRACE_DAYS > HORIZON_DAYS:
         problems.append(
-            f"PROMISE_WINDOW_DAYS + PROMISE_GRACE_DAYS "
-            f"({PROMISE_WINDOW_DAYS + PROMISE_GRACE_DAYS}) exceeds HORIZON_DAYS "
+            f"PROMISE_MIN_DAYS + PROMISE_GRACE_DAYS "
+            f"({PROMISE_MIN_DAYS + PROMISE_GRACE_DAYS}) exceeds HORIZON_DAYS "
             f"({HORIZON_DAYS}): no promise could ever be checked"
         )
+    if MAX_BROKEN_PROMISES < 0:
+        problems.append(f"MAX_BROKEN_PROMISES must be non-negative, got {MAX_BROKEN_PROMISES}")
     if PROMISE_FOLLOWUP_COST < 0:
         problems.append(f"PROMISE_FOLLOWUP_COST must be non-negative, got {PROMISE_FOLLOWUP_COST}")
     if "promise_followup" not in INTERNAL_ACTIONS:

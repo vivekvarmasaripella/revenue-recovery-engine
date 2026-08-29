@@ -1,5 +1,6 @@
 """Build the JSON payload the dashboard embeds."""
 import json
+import re
 import statistics
 import os
 import sys
@@ -151,9 +152,12 @@ def build_payload(seed=SEED, n=N, robustness=True):
 
     payload = {
         "robustness": build_robustness(n) if robustness else None,
+        "promises": build_promises(seed, n),
         "meta": {"n": n, "seed": seed, "horizon": config.HORIZON_DAYS,
                  "cadence": config.DECISION_CADENCE_DAYS,
-                 "currency": "INR"},
+                 "currency": "INR",
+                 "live_adapters": ["razorpay:payment_gateway",
+                                   "razorpay:message_channel"]},
         "summary": {arm: summarize(records, arm) for arm in ("control", "baseline", "agent")},
         "by_cause": {arm: recovery_rate_by_cause(records, arm)
                      for arm in ("control", "baseline", "agent")},
@@ -163,6 +167,48 @@ def build_payload(seed=SEED, n=N, robustness=True):
     }
 
     return payload
+
+
+def build_promises(seed, n):
+    """The promise-to-pay panel, from its OWN run.
+
+    Deliberately a separate batch rather than the one behind the headline. The
+    tracker bills a follow-up for every broken promise, so folding it into the
+    main run would move `net incremental` and make the dashboard's headline
+    incomparable with every figure quoted in the README. Recoveries are
+    identical either way -- the promise loop only observes -- so nothing is lost
+    by keeping the two apart, and the reader is not asked to hold two versions
+    of one number in their head.
+    """
+    records = run_batch(generate_events(n, seed=seed), seed,
+                        InMemoryLedgerStore(), StructuredLogger(enabled=False),
+                        arms=("agent",), promises=True)
+    agent = summarize(records, "agent")
+    return {
+        "recorded": agent["promises_recorded"],
+        "kept": agent["promises_kept"],
+        "broken": agent["promises_broken"],
+        "reescalated": agent["promises_reescalated"],
+        "keep_rate": round(agent["promise_keep_rate"], 4),
+        "break_detection_rate": round(agent["promise_break_detection_rate"], 4),
+        "followup_cost": round(agent["promise_followup_cost"], 2),
+        "window_days": config.PROMISE_WINDOW_DAYS,
+        "grace_days": config.PROMISE_GRACE_DAYS,
+        # Which causes actually reach a human, and therefore which customers the
+        # keep rate is about. This is the honest answer to "why is it so low".
+        "by_cause": _promise_causes(records),
+    }
+
+
+def _promise_causes(records):
+    counts = {}
+    for r in records:
+        if not r.get("promise_status"):
+            continue
+        d = counts.setdefault(r["true_root_cause"], {"n": 0, "kept": 0})
+        d["n"] += 1
+        d["kept"] += 1 if r["promise_status"] == "kept" else 0
+    return dict(sorted(counts.items(), key=lambda kv: -kv[1]["n"]))
 
 
 def build_robustness(n, n_seeds=20):
@@ -201,26 +247,72 @@ def build_robustness(n, n_seeds=20):
                                 model_error=model_error, model_bias=model_bias)
             agent_vals.append(summarize(records, "agent")["net_incremental"])
             base_vals.append(summarize(records, "baseline")["net_incremental"])
+        agent_median = statistics.median(agent_vals)
+        baseline_median = statistics.median(base_vals)
         scenarios.append({
             "label": label, "model_error": model_error, "model_bias": model_bias,
-            "agent_median": round(statistics.median(agent_vals), 2),
-            "baseline_median": round(statistics.median(base_vals), 2),
+            "agent_median": round(agent_median, 2),
+            "baseline_median": round(baseline_median, 2),
             "agent_min": round(min(agent_vals), 2),
             "agent_max": round(max(agent_vals), 2),
+            # The chart reads this directly. It is the answer to the obvious
+            # objection ("you rigged the simulation"): the multiple GROWS as the
+            # engine's beliefs get worse, because when interventions are weaker
+            # than believed, being selective about which to buy matters more.
+            "ratio": round(agent_median / baseline_median, 2) if baseline_median else None,
+            "agent_beats_baseline": agent_median > baseline_median,
         })
 
     return {"seeds": seeds_rows, "scenarios": scenarios, "n_seeds": n_seeds}
 
 
+PAYLOAD_BLOCK = re.compile(
+    r'(<script type="application/json" id="payload">)(.*?)(</script>)', re.DOTALL)
+
+
+def embed_payload(payload, dashboard_path):
+    """Splice the payload into dashboard.html's inline <script> block.
+
+    The dashboard is a single self-contained file, so its data lives inline
+    rather than being fetched. Writing only the sidecar JSON -- which is what
+    this tool used to do -- left the documented "regenerate after any engine
+    change" step silently doing nothing to the page anyone actually opens.
+    """
+    with open(dashboard_path) as fh:
+        html = fh.read()
+
+    if not PAYLOAD_BLOCK.search(html):
+        raise SystemExit(f"no payload block found in {dashboard_path}")
+
+    body = json.dumps(payload, indent=1)
+    # `</script>` inside a string would close the block early; JSON escapes the
+    # slash harmlessly and browsers parse it back identically.
+    body = body.replace("</", "<\\/")
+    html = PAYLOAD_BLOCK.sub(
+        lambda m: m.group(1) + body + m.group(3), html, count=1)
+
+    with open(dashboard_path, "w") as fh:
+        fh.write(html)
+
+
 def main():
     payload = build_payload()
-    out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                       "ledger_output", "dashboard_data.json")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    out = os.path.join(root, "ledger_output", "dashboard_data.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w") as fh:
         json.dump(payload, fh, indent=1)
     print(f"wrote {out}")
+
+    dashboard = os.path.join(root, "dashboard.html")
+    embed_payload(payload, dashboard)
+    print(f"embedded into {dashboard}")
+
     print("cases:", [(c['event_id'], c['label']) for c in payload['cases']])
+    p = payload["promises"]
+    print(f"promises: {p['recorded']} recorded, {p['kept']} kept, "
+          f"{p['broken']} broken, {p['reescalated']} re-escalated")
 
 
 if __name__ == "__main__":

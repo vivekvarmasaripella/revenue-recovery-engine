@@ -6,14 +6,18 @@ under a hard compliance gate, executes it over a 14-day clock, and reports
 **incremental recovery against a holdout control arm** — with a replayable,
 append-only audit ledger.
 
-Everything external is simulated. The architecture is not: the engine talks
-to four ports and cannot see the simulator. See [INTEGRATION.md](INTEGRATION.md).
+Batches run against a simulator by default. The architecture is not simulated:
+the engine talks to four ports and cannot see what is behind them, and two of
+those ports have **real Razorpay test-mode adapters** you can point it at with
+`--live-probe`. See [INTEGRATION.md](INTEGRATION.md).
 
 ## Quickstart
 
 ```bash
 python3 main.py --n 2000 --seed 42       # batch report
 python3 main.py --explain evt_00007      # full decision trace for one case
+python3 main.py --promise-demo           # + promise-to-pay tracking
+python3 main.py --live-probe             # run the engine on real Razorpay adapters
 python3 -m unittest discover -s tests -t .
 ```
 
@@ -29,6 +33,9 @@ Python 3.9+, standard library only.
 | `--no-log` | disable structured logging |
 | `--model-error` | sigma of symmetric belief-vs-truth scatter (default 0 = oracle) |
 | `--model-bias` | scales true intervention effectiveness; 0.7 = they really work 30% less well than believed |
+| `--promise-demo` | record a promise to pay on every human-handled case, verify it, re-escalate breaks |
+| `--live-probe` | run the real engine against real Razorpay test-mode adapters (read-only) |
+| `--live-send-to` | with `--live-probe`, also create a real payment link and notify an address |
 
 ## Why "incremental", not "gross"
 
@@ -102,16 +109,94 @@ src/
   ports/            PaymentGateway · MessageChannel · WorkQueue · LedgerStore
   engine/           diagnoser → candidates → constraint gate → ranker
                     → executor → orchestrator          (ports only, no adapters)
+                    promise_tracker                    (ports only)
   adapters/
     simulation/     SimulatedWorld + the three simulated services
+    razorpay/       real test-mode PaymentGateway + MessageChannel
     persistence/    JSONL (default) · in-memory (tests)
   observability/    structured logging, correlation id threaded end to end
   runner.py         composition root — the only module that wires both sides
 ```
 
 `tests/test_layering.py` parses the import graph and fails the build if
-engine code imports an adapter, or if any module other than `runner.py` knows
-about both sides.
+engine code imports an adapter, if an adapter imports the engine, or if any
+module other than `runner.py` knows about both sides.
+
+### The real adapters
+
+`src/adapters/razorpay/` implements two of the four ports against Razorpay's
+actual REST API, in the standard library — no SDK, so `requirements.txt` stays
+empty. `submit_retry` captures an authorised payment; `get_payment_state` reads
+settlement; the channel creates a Payment Link, which is both the hosted page
+and the SMS/email that carries it.
+
+Swapping them in is the edit INTEGRATION.md promises and nothing else — the two
+factories in `runner.py`:
+
+```python
+build_simulation_services(seed)   # SimulatedWorld + three simulated services
+build_live_services()             # RazorpayClient + gateway + channel
+```
+
+`python3 main.py --live-probe` runs that swap end to end: it authenticates,
+prints what the channel can honestly deliver, and drives the **same `Executor`
+every simulated batch uses** through the Razorpay gateway. Needs
+`RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`.
+
+Four things worth knowing before pointing it at anything:
+
+- **Read-only by default.** The probe creates nothing and charges nothing.
+  `--live-send-to EMAIL_OR_PHONE` is required before a real link is created and
+  a real message sent.
+- **Live keys are refused.** A key id that is not `rzp_test_…` raises unless
+  `RAZORPAY_ALLOW_LIVE=1`. The adapter can capture payments; the cost of a
+  mis-set environment variable is somebody's real card.
+- **A case with no payment behind it is never charged.** Synthetic ids like
+  `evt_00007:agent` correspond to nothing at Razorpay, so `submit_retry`
+  declines with a reason instead of inventing a payment. That is what makes
+  pointing live services at a simulated batch harmless.
+- **The channel refuses what it cannot do.** WhatsApp is a separate Razorpay
+  product, so it is not in `supported_channels()` and `whatsapp_nudge` is
+  declined rather than quietly delivered as an SMS. Payment Links also cannot be
+  scheduled, so a send whose hour falls inside quiet hours is declined rather
+  than fired early — the gate went to the trouble of time-shifting it and this
+  adapter will not undo that.
+
+`tests/test_razorpay_adapter.py` drives all of it through an injected transport:
+35 tests, no network, no credentials.
+
+### Promise to pay
+
+A case that reaches a person usually produces a commitment — *I'll pay by
+Thursday*. Nothing was remembering it: the ticket closed, the money was never
+checked for, and a broken promise vanished. `src/engine/promise_tracker.py`
+closes that loop — record, wait out the window, ask the gateway, and re-escalate
+a break as a high-priority task through the same `Executor` (so a replayed batch
+cannot raise the same follow-up twice).
+
+Off by default, because **the due date is modelled, not observed** — nothing
+here talks to a support agent, so the promise is modelled as falling
+`PROMISE_WINDOW_DAYS` after handoff. The *outcome* is not modelled: whether the
+money arrives is read from the gateway like any other settlement.
+
+`--promise-demo` on the standard batch:
+
+```
+promises recorded         75          kept 13          broken 62
+broken and re-escalated   62          breaks caught    100.0%
+```
+
+**Read the 17% keep rate correctly.** It is a fact about *which* cases reach a
+human — disputes and fraud holds, whose causes barely self-cure by construction
+(`fraud_suspected` alone is 28 of the 75). Insufficient-funds promises, where
+the customer genuinely was just waiting on payday, are kept 5 times in 12. No
+policy change here would move that number, and a tracker reporting a high keep
+rate would be telling you it only recorded the easy ones.
+
+The number this feature is accountable for is the other one: **100% of broken
+promises raised a follow-up task** instead of being silently lost. That is the
+leak it closes. It costs ₹7,440 in follow-up time on this batch, which is
+counted in the arm's spend rather than hidden beside it.
 
 ### Constraint gate
 
@@ -246,21 +331,67 @@ buy matters more, not less. Reproduce with
 
 ## What is deliberately not built
 
-- **Real integrations** — no gateway, no sends, no money. By design; the
-  seams are specified in [INTEGRATION.md](INTEGRATION.md).
-- **Work-item resolution loop** — the engine creates human tasks but never
-  reads their outcome.
+- **A full live run** — the Razorpay adapters are real and tested, and
+  `--live-probe` drives the engine through them, but no end-to-end batch has
+  been run against real money. `WorkQueue` and `LedgerStore` still have no real
+  implementations; the seams are specified in [INTEGRATION.md](INTEGRATION.md).
+- **Work-item resolution loop** — the engine creates human tasks and now
+  re-escalates a broken promise, but still never reads a ticket's *resolution*.
+  A human clearing a fraud block remains invisible to the policy.
 - **Long-lived cases** — the orchestrator walks 14 days in one process rather
   than persisting `LiveState` between scheduler-driven decisions.
-- **Learning loop** — `ACTION_UPLIFT` is static; the ledger pairs every
-  decision with an outcome, so bandit-style updating is the natural next step.
-- **B2B / promise-to-pay state machine** — Phase 6 of the original plan.
+- **Learning loop** — `ACTION_UPLIFT` is static. See below for exactly where it
+  would plug in.
+- **B2B receivables** — promise-to-pay is built; the wider AR state machine
+  (invoice ageing, dunning by segment, partial settlement) is not.
 - **Policy-vs-policy replay CLI** — the determinism it needs already exists
   and is tested; the comparison tooling is not written.
 - **A ledger reader** — `decision_ledger.jsonl` is written and never read back.
   "Replayable" here means deterministic re-execution from the seed, which is
   real and tested; reconstructing a run from its ledger is not built. Only the
   keys file is re-read, on `--resume`.
+
+### Where the learning loop plugs in
+
+Not built, but the shape is fixed by what already exists, so it is worth being
+precise rather than gesturing at "we'd add ML".
+
+Every ledger record already pairs a decision with its outcome: the posterior the
+choice was made under, the action, the day, the cost, and whether the money
+arrived. That is exactly a contextual-bandit training row — the missing piece is
+not data, it is that `config.ACTION_UPLIFT` is a constant rather than a
+posterior.
+
+The seam is `ranker.value_under_cause`, which reads one number:
+
+```python
+uplift = config.ACTION_UPLIFT.get(cause, {}).get(action, 0.0)
+```
+
+Replace that lookup with a `Beta(α, β)` per `(cause, action)` cell, seeded at
+today's constants as the prior, and updated from ledger outcomes:
+
+- **success** — settlement inside the response window, and the counterfactual
+  says the customer would not have self-cured. That second condition is what the
+  holdout arm is for, and it is why the control arm has to survive into
+  production rather than being a simulation convenience.
+- **failure** — the window closed unpaid.
+- **neither** — the customer self-cured first. Not evidence about the action;
+  dropping these rows is the difference between learning uplift and learning
+  which customers were going to pay anyway.
+
+Sample a value per decision instead of reading the mean and the ranker becomes
+Thompson sampling with no change to its arithmetic — the marginalisation over
+the posterior, the survival term, the option value of waiting, and the
+constraint gate all price a sampled uplift exactly as they price a constant one.
+Exploration is then bounded by the gate rather than by an ε parameter, which
+matters: a bandit is allowed to try a worse action, never a non-compliant one.
+
+Two things would have to be built alongside it, and both are real work: the
+ledger reader that does not exist yet, and a shadow-mode deployment to fit the
+priors before any of it is trusted — `ACTION_UPLIFT`'s current values are
+invented, and a bandit seeded with an invented prior converges faster to
+somewhere wrong.
 
 ## Dashboard
 
@@ -271,8 +402,22 @@ policy never sees. Eight cases cover distinct behaviours — waiting out a
 payday spike, pure restraint, a dispute halt, the low-confidence gate, an
 opt-out block, and spend that bought nothing.
 
-Regenerate the embedded data after any engine change:
+Two panels answer the questions a reader asks before believing any of it:
+
+- **Is the number real?** — the seed sweep, plus agent *and* baseline plotted
+  together across the belief-error scenarios. The agent's headline falls 47%
+  under systematic optimism while its multiple over the baseline *widens* from
+  6.4x to 13.6x. That chart is the answer to "isn't it just winning because you
+  rigged the simulation", and it is now on the page rather than buried in this
+  file.
+- **Promises to pay** — the record → kept/broken → re-escalated funnel, with the
+  kept share broken out by true root cause, because that is what explains the
+  low keep rate.
+
+Regenerate after any engine change. This rewrites both the sidecar JSON and the
+payload embedded in `dashboard.html` itself:
 
 ```bash
-python3 tools/export_dashboard_data.py
+python3 tools/export_dashboard_data.py     # ~85s: the robustness sweep is 80 batches
+SKIP_ROBUSTNESS=1 python3 tools/export_dashboard_data.py   # ~3s, hides that panel
 ```

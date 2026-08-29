@@ -5,7 +5,10 @@ import os
 
 from ...ports.ledger_store import LedgerStore
 
-SCHEMA_VERSION = 2
+# 3 adds the promise-to-pay columns. They are present and null on every record,
+# including runs with the tracker switched off, so a reader never has to know
+# which mode produced a line.
+SCHEMA_VERSION = 3
 
 
 class JsonlLedgerStore(LedgerStore):

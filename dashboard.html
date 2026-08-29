@@ -102,6 +102,10 @@ h1 {
   padding: 3px 9px; border: 1px solid var(--line); border-radius: 2px;
   color: var(--muted); background: var(--sunken);
 }
+.chip-live {
+  color: var(--accent); border-color: var(--accent);
+  background: transparent; font-weight: 600;
+}
 .headline {
   text-align: right; border-left: 3px solid var(--accent); padding-left: 20px;
   flex-shrink: 0;
@@ -340,8 +344,8 @@ td.warn-col  { color: var(--warn); }
             padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .rb-stat .eyebrow { display: block; margin-bottom: 2px; }
 .rb-stat .v { font-family: "IBM Plex Mono", monospace; font-size: 13px; }
-.sc-row { display: grid; grid-template-columns: 116px 1fr 92px;
-          gap: 10px; align-items: center; margin-bottom: 9px; font-size: 12px; }
+.sc-row { display: grid; grid-template-columns: 116px 1fr 104px;
+          gap: 10px; align-items: center; margin-bottom: 11px; font-size: 12px; }
 .sc-row .sc-lbl { color: var(--ink-soft); }
 .sc-row .sc-lbl.is-real { color: var(--warn); font-weight: 600; }
 .sc-track { height: 16px; background: var(--sunken); border-radius: 1px; position: relative; }
@@ -349,6 +353,33 @@ td.warn-col  { color: var(--warn); }
 .sc-fill.is-degraded { background: var(--warn); }
 .sc-row .sc-v { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
                 text-align: right; color: var(--muted); }
+/* paired agent/baseline bars, so the widening multiple is visible rather than
+   asserted in prose underneath */
+.sc-pair { display: flex; flex-direction: column; gap: 3px; }
+.sc-track.is-base { height: 7px; }
+.sc-fill.is-base { background: var(--neutral); opacity: .75; }
+.sc-row .sc-v .sc-ratio { display: block; color: var(--accent); font-weight: 600; }
+.sc-row.is-degraded .sc-v .sc-ratio { color: var(--warn); }
+
+/* ----------------------------------------------------------- promises --- */
+.pr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+@media (max-width: 900px) { .pr-grid { grid-template-columns: 1fr; } }
+.pr-step { display: grid; grid-template-columns: 150px 1fr 74px;
+           gap: 10px; align-items: center; margin-bottom: 9px; font-size: 12px; }
+.pr-step .pr-lbl { color: var(--ink-soft); }
+.pr-step .pr-lbl.is-good { color: var(--accent); font-weight: 600; }
+.pr-step .pr-lbl.is-bad { color: var(--warn); }
+.pr-track { height: 16px; background: var(--sunken); border-radius: 1px; }
+.pr-fill { height: 100%; background: var(--neutral); border-radius: 1px; }
+.pr-fill.is-good { background: var(--accent); }
+.pr-fill.is-bad { background: var(--warn); }
+.pr-step .pr-v { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
+                 text-align: right; color: var(--muted); }
+.pr-cause { display: grid; grid-template-columns: 138px 1fr 58px;
+            gap: 10px; align-items: center; margin-bottom: 8px; font-size: 12px; }
+.pr-cause .pr-c-lbl { color: var(--ink-soft); font-size: 11.5px; }
+.pr-cause .pr-c-v { font-family: "IBM Plex Mono", monospace; font-size: 11px;
+                    text-align: right; color: var(--muted); }
 
 footer {
   border-top: 1px solid var(--line); margin-top: 8px; padding-top: 20px;
@@ -377,6 +408,7 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
         <span class="chip" id="chip-seed"></span>
         <span class="chip" id="chip-horizon"></span>
         <span class="chip">simulated end to end</span>
+        <span class="chip chip-live" id="chip-live" hidden></span>
       </div>
     </div>
     <div class="headline">
@@ -436,11 +468,45 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
       <div class="panel rb-panel">
         <h4>When the engine's beliefs are wrong</h4>
         <div class="rb-sub">
-          Median agent net incremental across the same 20 seeds, as the world is
-          moved away from what the ranker believes.
+          Median net incremental across the same 20 seeds, as the world is moved
+          away from what the ranker believes. Both arms shown: the agent falls,
+          and the gap to the baseline <em>widens</em>.
         </div>
         <div id="rb-scenarios"></div>
+        <div class="rb-keys" style="margin-bottom:4px">
+          <span><i class="key" style="background:var(--accent)"></i> agent</span>
+          <span><i class="key" style="background:var(--warn)"></i> agent, beliefs optimistic</span>
+          <span><i class="key" style="background:var(--neutral)"></i> baseline</span>
+        </div>
         <p class="sec-note prose" id="rb-scenario-note" style="margin-top:14px"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="promise-section" hidden>
+    <div class="sec-head"><h2>Promises to pay</h2></div>
+    <p class="sec-note prose">
+      A case handed to a person usually produces a commitment &mdash; <em>I will pay
+      by Thursday</em>. The engine records it, checks the gateway on the due day,
+      and re-escalates the ones that break. Run with <code>--promise-demo</code>;
+      it is off by default because the due date is modelled rather than observed.
+    </p>
+    <div class="pr-grid">
+      <div class="panel rb-panel">
+        <h4>What became of them</h4>
+        <div class="rb-sub" id="pr-sub"></div>
+        <div id="pr-funnel"></div>
+        <div class="rb-stats" id="pr-stats"></div>
+      </div>
+      <div class="panel rb-panel">
+        <h4>Why the keep rate is low</h4>
+        <div class="rb-sub">
+          Kept share by true root cause, for the cases that reached a human.
+          The keep rate is a fact about <em>which</em> cases escalate, not a
+          policy this can improve.
+        </div>
+        <div id="pr-causes"></div>
+        <p class="sec-note prose" id="pr-note" style="margin-top:14px"></p>
       </div>
     </div>
   </section>
@@ -626,7 +692,9 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     "agent_median": 625160.55,
     "baseline_median": 98175.36,
     "agent_min": 552871.72,
-    "agent_max": 694125.36
+    "agent_max": 694125.36,
+    "ratio": 6.37,
+    "agent_beats_baseline": true
    },
    {
     "label": "scatter s=0.25",
@@ -635,7 +703,9 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     "agent_median": 619331.77,
     "baseline_median": 101291.25,
     "agent_min": 482122.89,
-    "agent_max": 774710.48
+    "agent_max": 774710.48,
+    "ratio": 6.11,
+    "agent_beats_baseline": true
    },
    {
     "label": "optimistic x0.7",
@@ -644,7 +714,9 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     "agent_median": 474520.63,
     "baseline_median": 53425.55,
     "agent_min": 385714.68,
-    "agent_max": 550392.51
+    "agent_max": 550392.51,
+    "ratio": 8.88,
+    "agent_beats_baseline": true
    },
    {
     "label": "optimistic x0.5",
@@ -653,17 +725,60 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     "agent_median": 331967.36,
     "baseline_median": 24350.15,
     "agent_min": 231027.16,
-    "agent_max": 401828.53
+    "agent_max": 401828.53,
+    "ratio": 13.63,
+    "agent_beats_baseline": true
    }
   ],
   "n_seeds": 20
+ },
+ "promises": {
+  "recorded": 75,
+  "kept": 13,
+  "broken": 62,
+  "reescalated": 62,
+  "keep_rate": 0.1733,
+  "break_detection_rate": 1.0,
+  "followup_cost": 7440.0,
+  "window_days": 5,
+  "grace_days": 1,
+  "by_cause": {
+   "fraud_suspected": {
+    "n": 28,
+    "kept": 3
+   },
+   "expired_card": {
+    "n": 18,
+    "kept": 2
+   },
+   "insufficient_funds": {
+    "n": 12,
+    "kept": 5
+   },
+   "3ds_abandon": {
+    "n": 8,
+    "kept": 0
+   },
+   "issuer_unavailable": {
+    "n": 6,
+    "kept": 2
+   },
+   "velocity_block": {
+    "n": 3,
+    "kept": 1
+   }
+  }
  },
  "meta": {
   "n": 2000,
   "seed": 42,
   "horizon": 14,
   "cadence": 3,
-  "currency": "INR"
+  "currency": "INR",
+  "live_adapters": [
+   "razorpay:payment_gateway",
+   "razorpay:message_channel"
+  ]
  },
  "summary": {
   "control": {
@@ -690,6 +805,14 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
    "events_touched_that_self_cured": 0,
    "touched_self_cure_rate": 0.0,
    "cost_per_incremental": 0.0,
+   "promises_recorded": 0,
+   "promises_kept": 0,
+   "promises_broken": 0,
+   "promises_reescalated": 0,
+   "promise_keep_rate": 0.0,
+   "promise_break_detection_rate": 0.0,
+   "promise_followup_cost": 0.0,
+   "promises_skipped": 0,
    "compliance_violations": 0,
    "constraint_blocks": 0,
    "human_review": 0,
@@ -723,6 +846,14 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
    "events_touched_that_self_cured": 429,
    "touched_self_cure_rate": 0.2337874659400545,
    "cost_per_incremental": 0.3324722983511899,
+   "promises_recorded": 0,
+   "promises_kept": 0,
+   "promises_broken": 0,
+   "promises_reescalated": 0,
+   "promise_keep_rate": 0.0,
+   "promise_break_detection_rate": 0.0,
+   "promise_followup_cost": 0.0,
+   "promises_skipped": 0,
    "compliance_violations": 1263,
    "constraint_blocks": 0,
    "human_review": 0,
@@ -756,6 +887,14 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
    "events_touched_that_self_cured": 266,
    "touched_self_cure_rate": 0.15096481271282633,
    "cost_per_incremental": 0.0579418467612797,
+   "promises_recorded": 0,
+   "promises_kept": 0,
+   "promises_broken": 0,
+   "promises_reescalated": 0,
+   "promise_keep_rate": 0.0,
+   "promise_break_detection_rate": 0.0,
+   "promise_followup_cost": 0.0,
+   "promises_skipped": 0,
    "compliance_violations": 0,
    "constraint_blocks": 2308,
    "human_review": 100,
@@ -2346,31 +2485,134 @@ footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px;
     stats.appendChild(note);
 
     var host = document.getElementById("rb-scenarios");
-    var maxA = Math.max.apply(null, RB.scenarios.map(function (x) { return x.agent_median; }));
+    var maxA = Math.max.apply(null, RB.scenarios.map(function (x) {
+      return Math.max(x.agent_median, x.baseline_median || 0);
+    }));
     var oracle = RB.scenarios[0].agent_median;
     RB.scenarios.forEach(function (sc) {
       var degraded = sc.model_bias < 1;
-      var row = el("div", "sc-row");
+      var row = el("div", "sc-row" + (degraded ? " is-degraded" : ""));
       row.appendChild(el("div", "sc-lbl" + (degraded ? " is-real" : ""), sc.label));
+
+      // Two bars, same scale: the agent's fall is only meaningful next to what
+      // the baseline was doing in the same world.
+      var pair = el("div", "sc-pair");
       var track = el("div", "sc-track");
       var fill = el("div", "sc-fill" + (degraded ? " is-degraded" : ""));
       fill.style.width = (sc.agent_median / maxA * 100) + "%";
       track.appendChild(fill);
-      row.appendChild(track);
+      pair.appendChild(track);
+
+      var baseTrack = el("div", "sc-track is-base");
+      var baseFill = el("div", "sc-fill is-base");
+      baseFill.style.width = ((sc.baseline_median || 0) / maxA * 100) + "%";
+      baseTrack.appendChild(baseFill);
+      baseTrack.title = "baseline " + money(sc.baseline_median);
+      pair.appendChild(baseTrack);
+      row.appendChild(pair);
+
       var delta = sc.agent_median / oracle - 1;
-      row.appendChild(el("div", "sc-v", money(sc.agent_median)
-        + (delta < -0.001 ? "  " + (delta * 100).toFixed(0) + "%" : "")));
+      var v = el("div", "sc-v", money(sc.agent_median)
+        + (delta < -0.001 ? "  " + (delta * 100).toFixed(0) + "%" : ""));
+      if (sc.ratio) { v.appendChild(el("span", "sc-ratio", sc.ratio + "x base")); }
+      row.appendChild(v);
       host.appendChild(row);
     });
 
     var worst = RB.scenarios[RB.scenarios.length - 1];
+    var first = RB.scenarios[0];
+    var widened = (first.ratio && worst.ratio && worst.ratio > first.ratio);
     document.getElementById("rb-scenario-note").textContent =
       "Symmetric scatter barely moves the agent, because it mostly preserves the ORDER "
       + "of actions and a ranker only needs the order. Systematic optimism is the real "
       + "risk, and it costs up to "
       + Math.abs(Math.round((worst.agent_median / oracle - 1) * 100)) + "% of the headline. "
-      + "The agent still beats the baseline in every scenario - by more, not less, because "
-      + "when interventions are weaker than believed, being selective matters more.";
+      + "The agent still beats the baseline in every scenario"
+      + (widened
+          ? " - and by more, not less: the multiple goes from " + first.ratio
+            + "x to " + worst.ratio + "x, because when interventions are weaker than "
+            + "believed, being selective about which to buy matters more."
+          : ".");
+  }
+
+  /* ------------------------------------------------------- promises --- */
+  var PR = D.promises;
+  if (PR && PR.recorded) {
+    document.getElementById("promise-section").hidden = false;
+    document.getElementById("pr-sub").textContent =
+      PR.recorded + " commitments recorded on human-handled cases, due "
+      + PR.window_days + " days out, checked after " + PR.grace_days
+      + " day of grace.";
+
+    var steps = [
+      { label: "recorded", n: PR.recorded, cls: "" },
+      { label: "kept", n: PR.kept, cls: "is-good" },
+      { label: "broken", n: PR.broken, cls: "is-bad" },
+      { label: "re-escalated", n: PR.reescalated, cls: "is-good" }
+    ];
+    var funnel = document.getElementById("pr-funnel");
+    steps.forEach(function (s) {
+      var row = el("div", "pr-step");
+      row.appendChild(el("div", "pr-lbl " + s.cls, s.label));
+      var track = el("div", "pr-track");
+      var fill = el("div", "pr-fill " + s.cls);
+      fill.style.width = (PR.recorded ? s.n / PR.recorded * 100 : 0) + "%";
+      track.appendChild(fill);
+      row.appendChild(track);
+      row.appendChild(el("div", "pr-v", String(s.n)));
+      funnel.appendChild(row);
+    });
+
+    /* The pair of numbers the section exists to separate: the one the customers
+       own, and the one the engine is actually accountable for. */
+    var stats = document.getElementById("pr-stats");
+    [["kept", pct(PR.keep_rate)],
+     ["breaks caught", pct(PR.break_detection_rate)],
+     ["follow-up spend", money(PR.followup_cost)]].forEach(function (kv) {
+      var d = el("div", "rb-stat");
+      d.appendChild(el("span", "eyebrow", kv[0]));
+      d.appendChild(el("span", "v", kv[1]));
+      stats.appendChild(d);
+    });
+
+    var causes = document.getElementById("pr-causes");
+    var maxN = Math.max.apply(null, Object.keys(PR.by_cause).map(function (k) {
+      return PR.by_cause[k].n;
+    }));
+    Object.keys(PR.by_cause).forEach(function (cause) {
+      var c = PR.by_cause[cause];
+      var row = el("div", "pr-cause");
+      row.appendChild(el("div", "pr-c-lbl", cause.replace(/_/g, " ")));
+      var track = el("div", "pr-track");
+      var kept = el("div", "pr-fill is-good");
+      kept.style.width = (c.n / maxN * 100 * (c.kept / c.n)) + "%";
+      var rest = el("div", "pr-fill is-bad");
+      rest.style.width = (c.n / maxN * 100 * (1 - c.kept / c.n)) + "%";
+      track.style.display = "flex";
+      track.appendChild(kept);
+      track.appendChild(rest);
+      track.title = c.kept + " of " + c.n + " kept";
+      row.appendChild(track);
+      row.appendChild(el("div", "pr-c-v", c.kept + "/" + c.n));
+      causes.appendChild(row);
+    });
+
+    var top = Object.keys(PR.by_cause)[0];
+    document.getElementById("pr-note").textContent =
+      "The causes that reach a human are disputes and fraud holds - " + top.replace(/_/g, " ")
+      + " is the largest group - and those barely self-cure by construction. So a low "
+      + "keep rate is what an honest simulation should produce. What the tracker is "
+      + "accountable for is the other number: " + pct(PR.break_detection_rate)
+      + " of broken promises raised a follow-up task instead of being silently lost.";
+  }
+
+  /* ---------------------------------------------- live adapter chip --- */
+  if (D.meta.live_adapters && D.meta.live_adapters.length) {
+    var liveChip = document.getElementById("chip-live");
+    liveChip.hidden = false;
+    liveChip.textContent = "razorpay test-mode adapters wired";
+    liveChip.title = D.meta.live_adapters.join(" · ")
+      + " — real API adapters behind the same ports; run main.py --live-probe";
   }
 
   D.cases.forEach(function (c, i) {

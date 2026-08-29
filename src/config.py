@@ -247,7 +247,11 @@ CONCESSION_ACTIONS = {"installment_offer", "discount_offer"}
 # raised when an offer exceeds the ceiling: the gate blocks the offer and the
 # case stops for a person to look at, rather than the ranker quietly
 # substituting the next-best automated action and carrying on.
-INTERNAL_ACTIONS = {"human_escalation", "concession_approval"}
+# `promise_followup` is raised by the promise tracker when a commitment made to
+# a human is not honoured by its due day -- see engine/promise_tracker.py. It is
+# never a candidate action (no cause emits it in ACTION_UPLIFT), so the ranker
+# cannot choose it; only the tracker raises it.
+INTERNAL_ACTIONS = {"human_escalation", "concession_approval", "promise_followup"}
 
 # Anything that actually reaches the customer, and therefore consumes their
 # contact budget and respects quiet hours. A concession offer is delivered as
@@ -295,6 +299,23 @@ WRITE_OFF_THRESHOLD = 50.0
 # of money on the line -> a human looks at it.
 LOW_CONFIDENCE_THRESHOLD = 0.55
 HIGH_VALUE_AMOUNT = 8000.0
+
+# ------------------------------------------------------- promise to pay ----
+# A case handed to a person often produces a commitment -- "I will pay by
+# Thursday". PROMISE_WINDOW_DAYS is how far out that commitment is modelled to
+# fall, and PROMISE_GRACE_DAYS is how long we wait past it before calling the
+# promise broken.
+#
+# THE PROMISE DATE IS MODELLED, NOT OBSERVED. Nothing in this repo talks to a
+# support agent, so there is no real disposition to read. In production the due
+# date comes from the ticket the human closes, and this constant disappears.
+# What is NOT modelled is the outcome: whether the money actually arrives by
+# the due day is read from the gateway like any other settlement, so a promise
+# genuinely can be kept or broken.
+PROMISE_WINDOW_DAYS = 5
+PROMISE_GRACE_DAYS = 1
+# Chasing a broken promise is a second human touch, and costs like one.
+PROMISE_FOLLOWUP_COST = ESCALATION_COST
 
 # Causes below this posterior weight are not used to seed candidate actions
 # (they are still priced in the marginalisation).
@@ -437,6 +458,32 @@ def validate():
         problems.append("CANDIDATE_POSTERIOR_FLOOR must be in [0,1]")
     if HIGH_VALUE_AMOUNT < 0:
         problems.append("HIGH_VALUE_AMOUNT must be non-negative")
+
+    # -- promise to pay
+    if PROMISE_WINDOW_DAYS <= 0:
+        problems.append(f"PROMISE_WINDOW_DAYS must be positive, got {PROMISE_WINDOW_DAYS}")
+    if PROMISE_GRACE_DAYS < 0:
+        problems.append(f"PROMISE_GRACE_DAYS must be non-negative, got {PROMISE_GRACE_DAYS}")
+    # A promise nobody can ever check is worse than no promise at all: it would
+    # report a 0% break rate purely because the clock ran out first.
+    if PROMISE_WINDOW_DAYS + PROMISE_GRACE_DAYS > HORIZON_DAYS:
+        problems.append(
+            f"PROMISE_WINDOW_DAYS + PROMISE_GRACE_DAYS "
+            f"({PROMISE_WINDOW_DAYS + PROMISE_GRACE_DAYS}) exceeds HORIZON_DAYS "
+            f"({HORIZON_DAYS}): no promise could ever be checked"
+        )
+    if PROMISE_FOLLOWUP_COST < 0:
+        problems.append(f"PROMISE_FOLLOWUP_COST must be non-negative, got {PROMISE_FOLLOWUP_COST}")
+    if "promise_followup" not in INTERNAL_ACTIONS:
+        problems.append("'promise_followup' must be an internal action: it reaches a "
+                        "colleague, so it must not consume the customer's contact budget")
+    for cause, row in ACTION_UPLIFT.items():
+        if "promise_followup" in row:
+            problems.append(
+                f"ACTION_UPLIFT[{cause}] gives 'promise_followup' recovery uplift; chasing "
+                "a broken promise is collections effort with no measured conversion, and "
+                "crediting it would let the tracker manufacture recoveries"
+            )
 
     if problems:
         raise ConfigError(

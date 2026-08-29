@@ -52,6 +52,20 @@ def summarize(records, arm):
     touched = [r for r in rows if r["n_touches"] > 0]
     touched_self_curers = [r for r in touched if r["would_self_cure"]]
 
+    # Promise to pay. `.get` throughout, because these fields only exist on a
+    # run started with --promise-demo and the report must not require them.
+    #
+    # The number this feature is accountable for is the LAST one. A low keep
+    # rate is a fact about customers who are mid-dispute or mid-fraud-review --
+    # the causes that reach a human barely self-cure by construction -- and no
+    # policy change here would move it. What the tracker controls is whether a
+    # broken promise produces a follow-up task or is silently lost, and that is
+    # break_detection_rate.
+    promised = [r for r in rows if r.get("promise_status")]
+    kept = [r for r in promised if r["promise_status"] == "kept"]
+    broken = [r for r in promised if r["promise_status"] == "broken"]
+    reescalated = [r for r in broken if r.get("promise_followup_raised")]
+
     violations = sum(r["compliance_violation_count"] for r in rows)
     blocks = sum(r["constraints_blocked_count"] for r in rows)
     human = sum(1 for r in rows if r["human_review"])
@@ -84,6 +98,14 @@ def summarize(records, arm):
         "events_touched_that_self_cured": len(touched_self_curers),
         "touched_self_cure_rate": (len(touched_self_curers) / len(touched)) if touched else 0.0,
         "cost_per_incremental": (cost / incremental_amount) if incremental_amount else 0.0,
+        "promises_recorded": len(promised),
+        "promises_kept": len(kept),
+        "promises_broken": len(broken),
+        "promises_reescalated": len(reescalated),
+        "promise_keep_rate": (len(kept) / len(promised)) if promised else 0.0,
+        "promise_break_detection_rate": (len(reescalated) / len(broken)) if broken else 0.0,
+        "promise_followup_cost": sum(r.get("promise_followup_cost", 0.0) for r in rows),
+        "promises_skipped": sum(1 for r in rows if r.get("promise_skipped_reason")),
         "compliance_violations": violations,
         "constraint_blocks": blocks,
         "human_review": human,
@@ -162,6 +184,18 @@ def print_report(records):
         ("human review rate", "human_review_rate", pct),
         ("diagnosis accuracy", "diagnosis_accuracy", pct),
     ]
+
+    # Only shown when the tracker actually ran, so a default batch prints the
+    # same table it always has rather than four rows of structural zeroes.
+    if any(a["promises_recorded"] for a in arms):
+        spec += [
+            ("", None, None),
+            ("promises recorded", "promises_recorded", num),
+            ("  kept", "promises_kept", num),
+            ("  broken", "promises_broken", num),
+            ("  broken and re-escalated", "promises_reescalated", num),
+        ]
+
     for label, key, fmt in spec:
         if key is None:
             print()
@@ -178,6 +212,22 @@ def print_report(records):
           f'{money(baseline["net_incremental"] - control["net_incremental"]):>14}'
           f'{money(agent["net_incremental"] - control["net_incremental"]):>14}')
     print("=" * 80)
+
+    if agent["promises_recorded"]:
+        # Say the uncomfortable number out loud, with the reason, rather than
+        # letting a reader discover a 6% keep rate on their own and assume it is
+        # a defect. It is not the metric this feature is accountable for.
+        print("\nPromise to pay (agent arm):")
+        print(f"  {'kept':44}{pct(agent['promise_keep_rate']):>16}")
+        print(f"  {'broken promises detected and re-escalated':44}"
+              f"{pct(agent['promise_break_detection_rate']):>16}")
+        print(f"  {'follow-up spend (included in cost above)':44}"
+              f"{money(agent['promise_followup_cost']):>16}")
+        print("  The keep rate is low because of WHICH cases reach a human:")
+        print("  disputes and fraud holds, whose causes barely self-cure. That")
+        print("  is a fact about the customers, not a policy this can improve.")
+        print("  The number the tracker is accountable for is the second one --")
+        print("  a broken promise that raises no task is revenue silently lost.")
 
     print("\nWhere the uplift comes from (agent arm):")
     print("  Uplift may only come from events the control arm never recovers.")

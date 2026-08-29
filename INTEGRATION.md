@@ -1,12 +1,16 @@
 # Integration guide — replacing the simulation
 
-Everything in this repo is simulated. Nothing touches a real payment
-processor, sends a real message, or moves real money. That is deliberate.
+Batches in this repo run against a simulator. Two of the four ports now also
+have **real Razorpay adapters** (`src/adapters/razorpay/`), and
+`python3 main.py --live-probe` drives the real engine through them; the other
+two — `WorkQueue` and `LedgerStore` — are still simulated or local-file only.
+No batch has been run against real money.
 
-What is *not* simulated is the shape of the code. The engine talks to four
+What was never simulated is the shape of the code. The engine talks to four
 interfaces and has no idea what is behind them. This document says, for each
 one, what a real implementation must provide — and what changes in the engine
-when you swap it.
+when you swap it. Sections 1 and 2 now double as a description of what the
+Razorpay adapters actually do, and where they fall short.
 
 **The answer to "what changes in the engine" is: nothing.** Not as an
 aspiration — it is enforced by `tests/test_layering.py`, which parses the
@@ -31,22 +35,35 @@ know both sides exist.
         src/runner.py        the ONLY module that wires the two together
 ```
 
-To go live you edit `src/runner.py`. That is the whole change.
+To go live you edit `src/runner.py`. That is the whole change, and both sides
+of it are already written:
 
 ```python
-# src/runner.py -- today
-gateway    = SimulatedPaymentGateway(world)
-channel    = SimulatedMessageChannel(world)
-work_queue = SimulatedWorkQueue(world)
+# src/runner.py -- the simulated composition
+def build_simulation_services(seed, model_error=None, model_bias=None):
+    world = SimulatedWorld(seed, ...)
+    return world, SimulatedPaymentGateway(world), \
+        SimulatedMessageChannel(world), SimulatedWorkQueue(world)
 
-# src/runner.py -- with real services
-gateway    = StripeGateway(api_key=..., webhook_store=...)
-channel    = TwilioChannel(account_sid=..., messaging_service=...)
-work_queue = ZendeskQueue(subdomain=..., group_id=...)
+# src/runner.py -- the real one
+def build_live_services(client=None, **kwargs):
+    client = client or RazorpayClient.from_env()
+    return client, RazorpayPaymentGateway(client, ...), \
+        RazorpayMessageChannel(client, ...)
 ```
 
 Nothing else moves. Not the diagnoser, the constraint gate, the ranker, the
-orchestrator, the metrics, or the ledger schema.
+orchestrator, the promise tracker, the metrics, or the ledger schema.
+`live_probe()` in the same file demonstrates it: it hands the Razorpay services
+to the *same* `Executor` every simulated batch uses, and dispatches through it
+unmodified.
+
+The remaining vendors are unwritten, not unspecified:
+
+```python
+work_queue = ZendeskQueue(subdomain=..., group_id=...)     # not built
+ledger     = PostgresLedgerStore(dsn=...)                  # not built
+```
 
 ---
 
@@ -118,10 +135,17 @@ not consume the customer's contact budget.
 | Respect `priority` | `high` is used for disputes and for low-confidence high-value cases. These are the two paths where the engine has explicitly declined to act alone. |
 | Surface `reason` to the human | It carries *why* the policy stepped back — "dispute or chargeback filed", "ambiguous diagnosis on INR 24,310.00". A ticket without it is unactionable. |
 
+`promise_followup` is the third action that arrives here, raised by
+`engine/promise_tracker.py` when a commitment made to a human is not honoured by
+its due day. It carries `priority="high"` and a reason naming the amount and the
+date promised, because a follow-up ticket without those is unactionable.
+
 **Known gap, stated plainly:** the engine creates work items but never reads
-their resolution. A human clearing a fraud block is invisible to the policy.
-Closing that loop needs a fifth method (`get_resolution`) and a decision about
-whether the orchestrator blocks on it. Not built, not pretended.
+their resolution. A human clearing a fraud block is invisible to the policy. The
+promise tracker narrows this — a broken promise now produces a *new* task rather
+than silence — but it still only ever writes. Closing the loop needs a fifth
+method (`get_resolution`) and a decision about whether the orchestrator blocks
+on it. Not built, not pretended.
 
 ---
 
@@ -187,3 +211,9 @@ A new implementation should be able to pass the same shape of test as
 
 If your adapter passes those three, the engine will not be able to tell it
 from the simulator — which is the entire point of the seam.
+
+`tests/test_razorpay_adapter.py` is the worked example of doing this for a real
+vendor: 35 tests, no network and no credentials, because `RazorpayClient` takes
+an injectable `transport` callable. Build yours the same way and the tests that
+matter — the ones asserting you did *not* charge, did *not* substitute a
+channel, did *not* send into quiet hours — stay runnable in CI.

@@ -6,8 +6,12 @@ and the dashboard would ship with a hole in it -- no error, no failing test. The
 selectors are the thing under test here, not the rendering.
 """
 
+import json
 import os
+import re
+import shutil
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
@@ -114,6 +118,96 @@ class DashboardPayloadTests(unittest.TestCase):
         ranked = self.cases[0]["arms"]["agent"]["touches"][0]["candidates"]
         self.assertGreaterEqual(len(ranked), 2)
         self.assertEqual(ranked[1]["action"], "no_action")
+
+    # --------------------------------------------------------- promises ----
+    def test_the_promise_panel_has_everything_the_renderer_reads(self):
+        promises = self.payload["promises"]
+        for key in ("recorded", "kept", "broken", "reescalated", "keep_rate",
+                    "break_detection_rate", "followup_cost", "window_days",
+                    "grace_days", "by_cause"):
+            self.assertIn(key, promises)
+
+    def test_the_promise_panel_is_built_from_a_run_that_recorded_some(self):
+        """The section hides itself when `recorded` is 0, so an empty payload
+        would ship a dashboard silently missing a feature."""
+        self.assertGreater(self.payload["promises"]["recorded"], 0)
+
+    def test_promise_counts_are_internally_consistent(self):
+        p = self.payload["promises"]
+        self.assertEqual(p["kept"] + p["broken"], p["recorded"])
+        self.assertLessEqual(p["reescalated"], p["broken"])
+        self.assertEqual(sum(c["n"] for c in p["by_cause"].values()), p["recorded"])
+        self.assertEqual(sum(c["kept"] for c in p["by_cause"].values()), p["kept"])
+
+    def test_the_promise_run_does_not_move_the_headline(self):
+        """It is deliberately a separate batch: folding follow-up spend into the
+        main run would make the dashboard's headline incomparable with the
+        README's. Recoveries are identical, so keeping them apart costs nothing."""
+        agent = self.payload["summary"]["agent"]
+        self.assertEqual(agent["promises_recorded"], 0)
+        self.assertEqual(agent["promise_followup_cost"], 0.0,
+                         "no follow-up spend may reach the headline batch")
+
+    def test_every_cause_group_reports_no_more_kept_than_recorded(self):
+        for cause, c in self.payload["promises"]["by_cause"].items():
+            self.assertLessEqual(c["kept"], c["n"], cause)
+
+    # ----------------------------------------------------- live adapters ----
+    def test_meta_advertises_the_real_adapters(self):
+        """The masthead chip renders off this, so an empty list silently drops it."""
+        self.assertTrue(self.payload["meta"]["live_adapters"])
+
+
+class PayloadEmbeddingTests(unittest.TestCase):
+    """`main()` splices the payload into dashboard.html.
+
+    Writing only the sidecar JSON -- which is what the tool used to do -- left
+    the documented "regenerate after any engine change" step doing nothing to
+    the page anyone actually opens.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.path = os.path.join(self.tmp, "dashboard.html")
+        with open(self.path, "w") as fh:
+            fh.write('<h1>x</h1>\n<script type="application/json" id="payload">'
+                     '{"old": true}</script>\n<script>var a = 1;</script>\n')
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _embedded(self):
+        with open(self.path) as fh:
+            html = fh.read()
+        block = re.search(r'<script type="application/json" id="payload">(.*?)</script>',
+                          html, re.DOTALL)
+        return html, json.loads(block.group(1).replace("<\\/", "</"))
+
+    def test_the_payload_is_replaced_in_place(self):
+        exporter.embed_payload({"meta": {"n": 7}}, self.path)
+        _, payload = self._embedded()
+        self.assertEqual(payload["meta"]["n"], 7)
+        self.assertNotIn("old", payload)
+
+    def test_the_rest_of_the_page_survives(self):
+        exporter.embed_payload({"meta": {"n": 7}}, self.path)
+        html, _ = self._embedded()
+        self.assertIn("<h1>x</h1>", html)
+        self.assertIn("var a = 1;", html, "the behaviour script must be untouched")
+
+    def test_a_closing_script_tag_in_the_data_cannot_break_out(self):
+        """A case label containing '</script>' would otherwise end the block
+        early and leave the page parsing JSON as HTML."""
+        exporter.embed_payload({"label": "</script><img onerror=x>"}, self.path)
+        html, payload = self._embedded()
+        self.assertEqual(payload["label"], "</script><img onerror=x>")
+        self.assertEqual(html.count("</script>"), 2, "no extra tag was introduced")
+
+    def test_it_refuses_a_page_with_no_payload_block(self):
+        with open(self.path, "w") as fh:
+            fh.write("<h1>no block here</h1>")
+        with self.assertRaises(SystemExit):
+            exporter.embed_payload({}, self.path)
 
 
 if __name__ == "__main__":

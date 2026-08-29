@@ -6,6 +6,11 @@ from ..models import LiveState
 STOP_REASONS = {
     "human_escalation": "escalated_to_human",
     "concession_approval": "awaiting_human_approval",
+    # Raised by the promise tracker after the case has already stopped, never by
+    # a policy -- no cause lists it in ACTION_UPLIFT, so the ranker cannot reach
+    # it. Present so the mapping is total over INTERNAL_ACTIONS rather than
+    # relying on that being true forever.
+    "promise_followup": "promise_broken_followup",
 }
 
 

@@ -29,6 +29,7 @@ REVERSAL_PATHS = {
     "discount_offer": "revoke_discount_code",
     "human_escalation": "close_review_task",
     "concession_approval": "close_approval_task",
+    "promise_followup": "close_followup_task",
 }
 
 
